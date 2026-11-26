@@ -75,7 +75,7 @@ function App() {
 
   useEffect(() => {
     if (!ready) return;
-    if (!user && (page === "dashboard" || page === "admin")) setPage("auth");
+    if (!user && (page === "dashboard" || page === "admin" || page === "settings")) setPage("auth");
   }, [ready, user, page]);
 
   const filteredPaths = useMemo(() => paths.filter((path) => (
@@ -172,15 +172,7 @@ function App() {
     return active ? "nav-link active" : "nav-link";
   };
 
-  const accountActions = user ? (
-    <>
-      <button className="text-button" onClick={() => go("dashboard")}>{user.fullName.split(" ")[0]}</button>
-      <button className="text-button" onClick={logout}>{t("Log out")}</button>
-      <button className="button button-primary button-small" onClick={() => go("membership")}>
-        {user.membershipTier === "free" ? t("Become a member") : t("Membership")} <ArrowUpRight size={15} />
-      </button>
-    </>
-  ) : (
+  const accountActions = !user && (
     <>
       <button className="text-button" onClick={() => askAuth("login")}>{t("Log in")}</button>
       <button className="button button-primary button-small" onClick={() => go("membership")}>{t("Become a member")} <ArrowUpRight size={15} /></button>
@@ -190,20 +182,31 @@ function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <button className="brand" onClick={() => go("home")} aria-label="CAFEN home">
-          <img src="/cafen-logo.png" alt="CAFEN logo" />
-          <span className="brand-copy"><b>CAFEN</b><small>CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</small></span>
-        </button>
-        <button className="mobile-menu" onClick={() => setMobileOpen(!mobileOpen)} aria-label="Toggle menu">{mobileOpen ? <X /> : <Menu />}</button>
-        <nav className={mobileOpen ? "nav open" : "nav"}>
-          <button className={navClass("home")} onClick={() => go("home")}>{t("Home")}</button>
-          <button className={navClass("academy")} onClick={() => go("academy")}>{t("Academy")}</button>
-          <button className={navClass("guidance")} onClick={() => go("guidance")}>{t("Guidance")}</button>
-          <button className={navClass("about")} onClick={() => go("about")}>{t("About CAFEN")}</button>
-          <button className={navClass("community")} onClick={() => go("community")}>{t("Community")}</button>
-          <div className="nav-mobile-actions">{accountActions}</div>
-        </nav>
-        <div className="top-actions"><LanguageSwitch />{accountActions}</div>
+        <div className="top-left">
+          <button className="brand" onClick={() => go("home")} aria-label="CAFEN home">
+            <img src="/cafen-logo.png" alt="CAFEN logo" />
+            <span className="brand-copy"><b>CAFEN</b><small>CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</small></span>
+          </button>
+          <nav className="nav">
+            <button className={navClass("home")} onClick={() => go("home")}>{t("Home")}</button>
+            <button className={navClass("about")} onClick={() => go("about")}>{t("About CAFEN")}</button>
+            <button className={navClass("community")} onClick={() => go("community")}>{t("Community")}</button>
+          </nav>
+        </div>
+        <div className="top-right">
+          {accountActions}
+          <div className="menu-wrap">
+            <button className="menu-button" onClick={() => setMobileOpen(!mobileOpen)} aria-label={t("Menu")}>{mobileOpen ? <X /> : <Menu />}</button>
+            {mobileOpen && <div className="more-menu">
+              <button className={page === "academy" || page === "path" ? "active" : ""} onClick={() => go("academy")}>{t("Academy")}</button>
+              <button className={page === "guidance" ? "active" : ""} onClick={() => go("guidance")}>{t("Guidance")}</button>
+              <LanguageSwitch />
+              {user && <button className={page === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}>{user.fullName.split(" ")[0]}</button>}
+              {user && <button className={page === "settings" ? "active" : ""} onClick={() => go("settings")}>{t("Settings")}</button>}
+              {user && <button onClick={logout}>{t("Log out")}</button>}
+            </div>}
+          </div>
+        </div>
       </header>
 
       <main>
@@ -213,6 +216,7 @@ function App() {
         {page === "academy" && <Academy search={search} setSearch={setSearch} paths={filteredPaths} openPath={openPath} go={go} />}
         {page === "path" && <PathPage pathId={activePathId} version={version} go={go} onChange={refresh} onCheckout={startCheckout} onCertificate={openCertificate} />}
         {page === "dashboard" && user && <Dashboard user={user} paths={paths} openPath={openPath} onCertificate={openCertificate} />}
+        {page === "settings" && user && <Settings user={user} onSaved={setUser} />}
         {page === "about" && <About />}
         {page === "guidance" && <Guidance go={go} />}
         {page === "community" && <Community user={user} go={go} askAuth={askAuth} />}
@@ -523,48 +527,70 @@ function Guidance({ go }) {
 function Community({ user, go, askAuth }) {
   const { lang, t, pick } = useLang();
   const [data, setData] = useState(null);
-  const [headline, setHeadline] = useState("");
-  const [lookingFor, setLookingFor] = useState("");
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState("");
-  const load = () => api("/api/community").then((payload) => {
-    setData(payload);
-    setHeadline(payload.introduction?.headline || "");
-    setLookingFor(payload.introduction?.lookingFor || "");
-  }).catch((err) => setError(err.message));
-  useEffect(() => { load(); }, [user?.id]);
-  const save = async (event) => {
-    event.preventDefault();
-    setError("");
-    setSaved("");
-    try {
-      await api("/api/community/introduction", { method: "POST", body: { headline, lookingFor } });
-      setSaved(t("Your introduction is in the directory."));
-      await load();
-    } catch (err) {
-      setError(err.message);
-    }
-  };
+  useEffect(() => {
+    api("/api/community").then(setData).catch((err) => setError(err.message));
+  }, [user?.id]);
   return <div className="page-wrap">
-    <div className="page-hero"><div className="section-kicker">{t("COMMUNITY & CONNECTION")}</div><h1>{lang === "zh" ? <>更好的连接。<br /><em>更大的可能。</em></> : <>Better connections.<br /><em>Bigger possibilities.</em></>}</h1><p>{t("Leave a clear introduction: what you do, and the collaboration you are open to. Premium gatherings are marked on the calendar.")}</p></div>
+    <div className="page-hero"><div className="section-kicker">{t("COMMUNITY & CONNECTION")}</div><h1>{lang === "zh" ? <>更好的连接。<br /><em>更大的可能。</em></> : <>Better connections.<br /><em>Bigger possibilities.</em></>}</h1><p>{t("Premium gatherings are marked on the calendar. Member names in the directory are partly hidden.")}</p></div>
     <div className="community-grid">
-      <div className="community-feature"><Users size={28} /><div className="section-kicker light">{t("A NETWORK THAT CONNECTS")}</div><h2>{lang === "zh" ? <>想法在共同成长中<br />生长。</> : <>Ideas grow when<br />we grow together.</>}</h2><p>{t("The directory is for members. An introduction works best when it names your offer and the partner you hope to meet.")}</p><button className="button button-light" onClick={() => user ? go("membership") : askAuth("register")}>{user ? t("Review membership") : t("Join to introduce yourself")} <ArrowRight size={16} /></button></div>
+      <div className="community-feature"><Users size={28} /><div className="section-kicker light">{t("A NETWORK THAT CONNECTS")}</div><h2>{lang === "zh" ? <>想法在共同成长中<br />生长。</> : <>Ideas grow when<br />we grow together.</>}</h2><p>{t("The directory lists members of the network. Their names are shown only in part.")}</p><button className="button button-light" onClick={() => user ? go("membership") : askAuth("register")}>{user ? t("Review membership") : t("Be part of the network")} <ArrowRight size={16} /></button></div>
       <div className="community-side">{(data?.events || []).map((event) => <div className="event-row" key={event.id}><b>{pick(event.title, event.titleZh)}</b><span>{formatDate(event.date, lang)} · {pick(event.location, event.locationZh)}</span>{event.locked ? <p>{t("Premium members can read the details.")}</p> : <p>{pick(event.summary, event.summaryZh)}</p>}</div>)}</div>
     </div>
     <div className="member-board">
       <div className="section-kicker">{t("MEMBER DIRECTORY")}</div>
-      <h2>{t("Founders in the network")}</h2>
-      {!user && <p className="price-note">{t("Log in to see members and publish your introduction.")}</p>}
-      {user && <form className="intro-form" onSubmit={save}>
-        <input value={headline} onChange={(event) => setHeadline(event.target.value)} placeholder={t("Headline, for example: Packaging studio in Penang")} maxLength={120} />
-        <textarea value={lookingFor} onChange={(event) => setLookingFor(event.target.value)} placeholder={t("What collaboration are you open to?")} maxLength={400} />
-        {error && <p className="form-error">{t(error)}</p>}
-        {saved && <p className="price-note">{saved}</p>}
-        <button className="button button-primary" type="submit">{t("Save introduction")}</button>
-      </form>}
-      <div className="member-list">{(data?.members || []).map((member) => <article className="member-row" key={member.id}><div><b>{member.fullName}</b><small>{t(member.country)} · {t(TIER_LABEL[member.membershipTier])} · {member.pathCertificates} {t(member.pathCertificates === 1 ? "path certificate" : "path certificates")}</small></div><div>{member.headline ? <><b>{member.headline}</b><p>{member.lookingFor}</p></> : <p>{t("No introduction yet.")}</p>}</div></article>)}</div>
+      {error && <p className="form-error">{t(error)}</p>}
+      {!user && <p className="price-note">{t("Log in to see members.")}</p>}
+      <div className="member-list">{(data?.members || []).map((member) => <article className="member-row" key={member.id}><div><b>{member.displayName}</b><small>{t(member.country)}</small></div></article>)}</div>
     </div>
   </div>;
+}
+
+function Settings({ user, onSaved }) {
+  const { lang, t } = useLang();
+  const [fullName, setFullName] = useState(user.fullName);
+  const [email, setEmail] = useState(user.email);
+  const [country, setCountry] = useState(user.country);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await api("/api/account", { method: "PATCH", body: { fullName, email, country, currentPassword, newPassword } });
+      onSaved(data.user);
+      setCurrentPassword("");
+      setNewPassword("");
+      setMessage(newPassword ? t("Password updated.") : t("Profile updated."));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="page-wrap"><form className="settings-form" onSubmit={save}>
+    <div className="section-kicker">{t("SETTINGS")}</div>
+    <h1>{lang === "zh" ? <>你的<br /><em>资料。</em></> : <>Your<br /><em>profile.</em></>}</h1>
+    <p>{t("Update the name on your certificates, your email, or your password. Leave the new password blank to keep the current one.")}</p>
+    <label>{t("Full name")}</label>
+    <input value={fullName} onChange={(event) => setFullName(event.target.value)} autoComplete="name" />
+    <label>{t("Email")}</label>
+    <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
+    <label>{t("Country")}</label>
+    <select value={country} onChange={(event) => setCountry(event.target.value)}>{COUNTRIES.map((item) => <option key={item} value={item}>{t(item)}</option>)}</select>
+    <label>{t("Current password")}</label>
+    <input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" />
+    <label>{t("New password")}</label>
+    <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" />
+    {error && <p className="form-error">{t(error)}</p>}
+    {message && <p className="price-note">{message}</p>}
+    <button className="button button-primary" disabled={busy} type="submit">{t("Save")}</button>
+  </form></div>;
 }
 
 function Membership({ user, onCheckout }) {
@@ -676,6 +702,13 @@ function Admin({ currentUserId }) {
   const [savingId, setSavingId] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [country, setCountry] = useState("Malaysia");
+  const [membershipTier, setMembershipTier] = useState("free");
+  const [role, setRole] = useState("member");
+  const [creating, setCreating] = useState(false);
   const load = async (value = query) => {
     const data = await api(`/api/admin/users?q=${encodeURIComponent(value)}`);
     setAccounts(data.accounts);
@@ -699,10 +732,54 @@ function Admin({ currentUserId }) {
       setSavingId(null);
     }
   };
+  const createAccount = async (event) => {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    setCreating(true);
+    try {
+      const data = await api("/api/admin/users", { method: "POST", body: { fullName, email, password, country, membershipTier, role } });
+      setFullName("");
+      setEmail("");
+      setPassword("");
+      setMembershipTier("free");
+      setRole("member");
+      setMessage(`${data.user.fullName} ${t("was created.")}`);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCreating(false);
+    }
+  };
+  const remove = async (account) => {
+    if (!window.confirm(`${t("Delete")} ${account.fullName}?`)) return;
+    setError("");
+    setMessage("");
+    setSavingId(account.id);
+    try {
+      await api(`/api/admin/users/${account.id}`, { method: "DELETE" });
+      setMessage(`${account.fullName} ${t("was deleted.")}`);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingId(null);
+    }
+  };
   return <div className="page-wrap admin-page">
-    <div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{lang === "zh" ? <>管理<br /><em>账号。</em></> : <>Manage<br /><em>accounts.</em></>}</h1><p>{t("Change a membership or give an account admin access. Your own admin access stays in place.")}</p></div>
+    <div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{lang === "zh" ? <>管理<br /><em>账号。</em></> : <>Manage<br /><em>accounts.</em></>}</h1><p>{t("Create an account, change a membership, or delete an account. Your own account stays in place.")}</p></div>
     {error && <p className="form-error">{t(error)}</p>}
     {message && <p className="price-note">{message}</p>}
+    <form className="admin-create" onSubmit={createAccount}>
+      <div><label>{t("Full name")}</label><input value={fullName} onChange={(event) => setFullName(event.target.value)} required /></div>
+      <div><label>{t("Email")}</label><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
+      <div><label>{t("Password")}</label><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} /></div>
+      <div><label>{t("Country")}</label><select value={country} onChange={(event) => setCountry(event.target.value)}>{COUNTRIES.map((item) => <option key={item} value={item}>{t(item)}</option>)}</select></div>
+      <div><label>{t("Membership")}</label><select value={membershipTier} onChange={(event) => setMembershipTier(event.target.value)}>{Object.entries(TIER_LABEL).map(([tier, label]) => <option key={tier} value={tier}>{t(label)}</option>)}</select></div>
+      <div><label>{t("Role")}</label><select value={role} onChange={(event) => setRole(event.target.value)}><option value="member">{t("Member")}</option><option value="admin">{t("Admin")}</option></select></div>
+      <button className="button button-primary" disabled={creating} type="submit">{t("Create account")}</button>
+    </form>
     <form className="academy-toolbar" onSubmit={(event) => { event.preventDefault(); load().catch((err) => setError(err.message)); }}>
       <div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search by name or email")} /></div>
       <button className="button button-outline button-small" type="submit">{t("Search")}</button>
@@ -718,7 +795,10 @@ function Admin({ currentUserId }) {
           <td><select value={draft.membershipTier} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, membershipTier: event.target.value } }))}>{Object.entries(TIER_LABEL).map(([tier, label]) => <option key={tier} value={tier}>{t(label)}</option>)}</select></td>
           <td><select value={draft.role} disabled={account.id === currentUserId} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, role: event.target.value } }))}><option value="member">{t("Member")}</option><option value="admin">{t("Admin")}</option></select></td>
           <td>{formatDate(account.createdAt, lang)}</td>
-          <td><button className="text-button" disabled={!changed || savingId === account.id} onClick={() => save(account)}>{t("Save")}</button></td>
+          <td>
+            <button className="text-button" disabled={!changed || savingId === account.id} onClick={() => save(account)}>{t("Save")}</button>
+            <button className="text-button" disabled={account.id === currentUserId || savingId === account.id} onClick={() => remove(account)}>{t("Delete")}</button>
+          </td>
         </tr>;
       })}
     </tbody></table></div>

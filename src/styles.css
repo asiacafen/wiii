@@ -141,4 +141,26 @@ html[lang="zh-CN"] .brand-copy small{
 .admin-table small{color:#7e8994}
 .admin-table select{padding:8px 10px;border:1px solid var(--line);background:#fff;min-width:148px}
 .admin-table .text-button:disabled{opacity:.4}
+.admin-create{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;margin:0 0 28px;align-items:end}
+.admin-create label{display:block;font-size:12px;margin-bottom:6px;color:#5d6874}
+.admin-create input,.admin-create select{width:100%;padding:10px 12px;border:1px solid var(--line);background:#fff}
+.menu-wrap{position:relative;display:flex;align-items:center}
+.top-left,.top-right{display:flex;align-items:center;gap:28px}
+.top-right{margin-left:auto;gap:8px}
+.menu-button{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border:0;background:none;color:var(--navy);padding:0}
+.more-menu{position:absolute;top:calc(100% + 8px);right:0;min-width:190px;background:#fff;border:1px solid var(--line);padding:8px;display:flex;flex-direction:column;z-index:40;box-shadow:0 16px 40px #08172b1f}
+.more-menu button{border:0;background:none;text-align:left;padding:11px 12px;color:#526071;font-size:14px}
+.more-menu button.active,.more-menu button:hover{color:var(--red)}
+.more-menu .language-switch{display:flex;align-items:center;gap:6px;padding:10px 12px 4px;border-top:1px solid var(--line);margin-top:6px}
+.more-menu .language-switch button{padding:0}
+.settings-form{max-width:460px;display:flex;flex-direction:column;gap:8px}
+.settings-form h1{font:500 clamp(40px,4vw,56px)/1.15 'Playfair Display',serif;color:var(--navy);margin:8px 0 12px}
+.settings-form input,.settings-form select{width:100%;padding:12px;border:1px solid var(--line);background:#fff}
+.settings-form label{margin-top:8px;font-size:13px;color:#5d6874}
+@media(max-width:700px){
+  .topbar .nav{display:flex;position:static;flex-direction:row;gap:16px;padding:0;background:transparent;border:0}
+  .topbar .top-actions{display:flex;position:static;gap:8px}
+  .topbar .top-actions .text-button,.topbar .top-actions .button{display:inline-flex}
+}
+@media(max-width:700px){.admin-create{grid-template-columns:1fr}}
 @media(max-width:700px){.admin-stats{grid-template-columns:1fr 1fr}.admin-tabs{gap:16px;overflow-x:auto}}

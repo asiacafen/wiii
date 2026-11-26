@@ -45,6 +45,13 @@ function text(value, max) {
   return String(value ?? "").trim().slice(0, max);
 }
 
+function maskName(name) {
+  return String(name || "").trim().split(/\s+/).filter(Boolean).map((part) => {
+    const first = Array.from(part)[0] || "*";
+    return `${first}***`;
+  }).join(" ");
+}
+
 function mapPath(row, user) {
   const progress = user ? pathProgress(user.id, row.id) : { completed: 0, total: 0 };
   const total = db.prepare("SELECT COUNT(*) AS total FROM lessons WHERE path_id = ?").get(row.id).total;
@@ -114,6 +121,29 @@ app.post("/api/auth/logout", (req, res) => {
 app.get("/api/auth/me", (req, res) => {
   res.json({ user: publicUser(req.user), countries: COUNTRIES });
 });
+
+app.patch("/api/account", requireUser, wrap((req, res) => {
+  const fullName = text(req.body?.fullName, 80);
+  const email = text(req.body?.email, 120).toLowerCase();
+  const country = text(req.body?.country, 40);
+  const currentPassword = String(req.body?.currentPassword || "");
+  const newPassword = String(req.body?.newPassword || "");
+  if (fullName.length < 2) throw new HttpError(400, "Enter your full name as it should appear on a certificate.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Enter a valid email address.");
+  if (!isCountry(country)) throw new HttpError(400, "Choose a country.");
+  const taken = db.prepare("SELECT id FROM users WHERE email = ? AND id != ?").get(email, req.user.id);
+  if (taken) throw new HttpError(409, "An account with that email already exists.");
+  if (newPassword) {
+    if (newPassword.length < 8) throw new HttpError(400, "Use a password of at least 8 characters.");
+    if (!checkPassword(currentPassword, req.user.password_hash)) throw new HttpError(400, "Current password is incorrect.");
+    db.prepare("UPDATE users SET full_name = ?, email = ?, country = ?, password_hash = ? WHERE id = ?")
+      .run(fullName, email, country, hashPassword(newPassword), req.user.id);
+  } else {
+    db.prepare("UPDATE users SET full_name = ?, email = ?, country = ? WHERE id = ?")
+      .run(fullName, email, country, req.user.id);
+  }
+  res.json({ user: publicUser(userById(req.user.id)) });
+}));
 
 app.get("/api/paths", (req, res) => {
   const rows = db.prepare("SELECT * FROM learning_paths ORDER BY sort_order").all();
@@ -270,31 +300,18 @@ app.get("/api/community", (req, res) => {
     premiumOnly: Boolean(event.premium_only),
     locked: Boolean(event.premium_only) && !premium
   }));
-  if (!req.user) return res.json({ members: [], events, introduction: null });
+  if (!req.user) return res.json({ members: [], events });
   const members = db.prepare(`
-    SELECT users.id, users.full_name, users.country, users.membership_tier,
-      (SELECT COUNT(*) FROM certificates
-        WHERE certificates.user_id = users.id AND certificates.cert_type = 'path' AND certificates.revoked_at IS NULL) AS path_certificates,
-      introductions.headline, introductions.looking_for
+    SELECT id, full_name, country
     FROM users
-    LEFT JOIN introductions ON introductions.user_id = users.id
-    WHERE users.role = 'member'
-    ORDER BY users.created_at DESC
+    WHERE role = 'member'
+    ORDER BY created_at DESC
   `).all().map((member) => ({
     id: member.id,
-    fullName: member.full_name,
-    country: member.country,
-    membershipTier: member.membership_tier,
-    pathCertificates: member.path_certificates,
-    headline: member.headline,
-    lookingFor: member.looking_for
+    displayName: maskName(member.full_name),
+    country: member.country
   }));
-  const mine = db.prepare("SELECT headline, looking_for FROM introductions WHERE user_id = ?").get(req.user.id);
-  res.json({
-    members,
-    events,
-    introduction: mine ? { headline: mine.headline, lookingFor: mine.looking_for } : null
-  });
+  res.json({ members, events });
 });
 
 app.post("/api/community/introduction", requireUser, wrap((req, res) => {
@@ -336,6 +353,48 @@ app.get("/api/admin/users", requireAdmin, (req, res) => {
   `).all(q, q, q).map(presentAccount);
   res.json({ accounts });
 });
+
+app.post("/api/admin/users", requireAdmin, wrap((req, res) => {
+  const fullName = text(req.body?.fullName, 80);
+  const email = text(req.body?.email, 120).toLowerCase();
+  const password = String(req.body?.password || "");
+  const country = text(req.body?.country, 40);
+  const membershipTier = text(req.body?.membershipTier, 20) || "free";
+  const role = text(req.body?.role, 20) || "member";
+  if (fullName.length < 2) throw new HttpError(400, "Enter your full name as it should appear on a certificate.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Enter a valid email address.");
+  if (password.length < 8) throw new HttpError(400, "Use a password of at least 8 characters.");
+  if (!isCountry(country)) throw new HttpError(400, "Choose a country.");
+  if (!MEMBERSHIP_TIERS.includes(membershipTier)) throw new HttpError(400, "Choose a membership.");
+  if (!ACCOUNT_ROLES.includes(role)) throw new HttpError(400, "Choose a role.");
+  if (db.prepare("SELECT id FROM users WHERE email = ?").get(email)) throw new HttpError(409, "An account with that email already exists.");
+  const info = db.prepare(`
+    INSERT INTO users (email, password_hash, full_name, country, membership_tier, role, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(email, hashPassword(password), fullName, country, membershipTier, role, new Date().toISOString());
+  res.status(201).json({ user: presentAccount(userById(Number(info.lastInsertRowid))) });
+}));
+
+app.delete("/api/admin/users/:id", requireAdmin, wrap((req, res) => {
+  const account = userById(Number(req.params.id));
+  if (!account) throw new HttpError(404, "Account not found.");
+  if (account.id === req.user.id) throw new HttpError(400, "You cannot delete your own account.");
+  if (account.role === "admin") {
+    const others = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND id != ?").get(account.id).n;
+    if (!others) throw new HttpError(400, "Keep at least one admin account.");
+  }
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM payments WHERE user_id = ?").run(account.id);
+    db.prepare("DELETE FROM certificates WHERE user_id = ?").run(account.id);
+    db.prepare("DELETE FROM users WHERE id = ?").run(account.id);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  res.json({ ok: true });
+}));
 
 app.patch("/api/admin/users/:id", requireAdmin, wrap((req, res) => {
   const account = userById(Number(req.params.id));
