@@ -626,6 +626,71 @@ app.patch("/api/admin/paths/:id", requireAdmin, wrap((req, res) => {
   res.json({ path: presentAdminPath(db.prepare("SELECT * FROM learning_paths WHERE id = ?").get(existing.id)) });
 }));
 
+function presentHeritage(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    titleZh: row.title_zh || "",
+    body: row.body,
+    bodyZh: row.body_zh || "",
+    media: readStoredMedia(row.media_json),
+    sortOrder: row.sort_order
+  };
+}
+
+function heritageFields(body) {
+  const title = text(body?.title, 160);
+  const itemBody = text(body?.body, 4000);
+  if (!title) throw new HttpError(400, "Enter an English title.");
+  if (!itemBody) throw new HttpError(400, "Enter the English text.");
+  const media = readStoredMedia(body?.media);
+  return { title, titleZh: text(body?.titleZh, 160), body: itemBody, bodyZh: text(body?.bodyZh, 4000), media, mediaJson: JSON.stringify(media) };
+}
+
+function uniqueHeritageId(title) {
+  const base = slugId(title, "HERITAGE").toLowerCase();
+  let id = base;
+  let n = 2;
+  while (db.prepare("SELECT id FROM heritage_items WHERE id = ?").get(id)) id = `${base}-${n++}`.slice(0, 32);
+  return id;
+}
+
+app.get("/api/heritage", (_req, res) => {
+  const rows = db.prepare("SELECT * FROM heritage_items ORDER BY sort_order, id").all();
+  res.json({ items: rows.map(presentHeritage) });
+});
+
+app.get("/api/admin/heritage", requireAdmin, (_req, res) => {
+  const rows = db.prepare("SELECT * FROM heritage_items ORDER BY sort_order, id").all();
+  res.json({ items: rows.map(presentHeritage) });
+});
+
+app.post("/api/admin/heritage", requireAdmin, wrap((req, res) => {
+  const fields = heritageFields(req.body);
+  const id = uniqueHeritageId(fields.title);
+  const sortOrder = (db.prepare("SELECT COALESCE(MAX(sort_order), 0) AS n FROM heritage_items").get().n || 0) + 1;
+  db.prepare("INSERT INTO heritage_items (id, title, title_zh, body, body_zh, media_json, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, fields.title, fields.titleZh, fields.body, fields.bodyZh, fields.mediaJson, sortOrder);
+  res.status(201).json({ item: presentHeritage(db.prepare("SELECT * FROM heritage_items WHERE id = ?").get(id)) });
+}));
+
+app.patch("/api/admin/heritage/:id", requireAdmin, wrap((req, res) => {
+  const existing = db.prepare("SELECT * FROM heritage_items WHERE id = ?").get(req.params.id);
+  if (!existing) throw new HttpError(404, "That heritage item was not found.");
+  const before = filenamesIn(existing.media_json);
+  const fields = heritageFields(req.body);
+  db.prepare("UPDATE heritage_items SET title = ?, title_zh = ?, body = ?, body_zh = ?, media_json = ? WHERE id = ?").run(fields.title, fields.titleZh, fields.body, fields.bodyZh, fields.mediaJson, existing.id);
+  releaseFiles(before.filter((name) => !filenamesIn(fields.media).includes(name)));
+  res.json({ item: presentHeritage(db.prepare("SELECT * FROM heritage_items WHERE id = ?").get(existing.id)) });
+}));
+
+app.delete("/api/admin/heritage/:id", requireAdmin, wrap((req, res) => {
+  const existing = db.prepare("SELECT * FROM heritage_items WHERE id = ?").get(req.params.id);
+  if (!existing) throw new HttpError(404, "That heritage item was not found.");
+  db.prepare("DELETE FROM heritage_items WHERE id = ?").run(existing.id);
+  releaseFiles(filenamesIn(existing.media_json));
+  res.json({ ok: true });
+}));
+
 app.delete("/api/admin/paths/:id", requireAdmin, wrap((req, res) => {
   const existing = db.prepare("SELECT * FROM learning_paths WHERE id = ?").get(req.params.id);
   if (!existing) throw new HttpError(404, "Learning path not found.");

@@ -227,6 +227,32 @@ function quizPayload(lesson) {
   })));
 }
 
+function seedHeritage() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS heritage_items (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      title_zh TEXT,
+      body TEXT NOT NULL,
+      body_zh TEXT,
+      sort_order INTEGER NOT NULL
+    )
+  `);
+  ensureColumn("heritage_items", "media_json");
+  const insert = db.prepare(`
+    INSERT OR IGNORE INTO heritage_items (id, title, title_zh, body, body_zh, sort_order)
+    VALUES (@id, @title, @titleZh, @body, @bodyZh, @sortOrder)
+  `);
+  const items = [
+    ["paper-cutting", "Chinese Paper Cutting: Poetry Carved in Crimson", "中国剪纸：刻在朱红里的诗", "One snip, one fold, and a plain sheet of vibrant red paper bursts to life. For over fifteen centuries, master artisans have transformed the humblest of materials into breathtaking worlds of light, shadow, and auspicious folklore. From intricate floral medallions to legendary tales, every delicate curve carries a blessing and served historically as the foundational blueprint for textile arts.", "一剪，一折，一张朱红的纸就活了过来。一千五百多年来，匠人把最朴素的材料变成光影与吉祥传说。从繁复的花纹团到传奇故事，每一道细线都带着祝福，也曾是纺织图案的底稿。", 1],
+    ["embroidery", "Chinese Embroidery: Painting with Silk and Needle", "中国刺绣：以针为笔，以丝为色", "Imagine painting a living masterpiece using only a needle and silk threads finer than a strand of hair. Celebrated across the world as the art of painting with a needle, Chinese embroidery captures the shimmer of feathers, the bloom of petals, and the soul of ancient landscapes in radiant color. Guided by centuries old regional techniques, every stitch is a quiet act of devotion that breathes timeless elegance into fabric.", "想象只用一根针，和比头发还细的丝线，绣出一幅会呼吸的作品。中国刺绣被称为以针作画，能绣出羽毛的光、花瓣的开，以及古老山水的神采。各地相传百年的针法里，每一针都是安静的用心，让布料有了经久的雅致。", 2],
+    ["rosewood", "Yonghua Rosewood Craftsmanship: Masterpieces Built Without a Single Nail", "永华红木：不用一根铁钉的作品", "Step inside the Yonghua Art Museum in Guangzhou and witness rare, fragrant timber transformed into an enduring legacy. Representing the pinnacle of Guangzhou style hardwood furniture making, master craftsmen lock massive beams of prized rosewood together using ancient mortise and tenon joinery, achieving mathematical perfection with zero iron nails required. Enhanced by intricate hand carving and mirror smooth polishing, every piece stands as functional architecture.", "走进广州永华艺术博物馆，能看见稀有而带香气的木材变成可以留下来的作品。这是广式硬木家具的高峰：匠人用古老的榫卯把整料红木扣在一起，不需要一根铁钉。再加上细密的手工雕刻和光洁的打磨，每一件都是可以用的建筑。", 3]
+  ];
+  transaction(() => {
+    for (const [id, title, titleZh, body, bodyZh, sortOrder] of items) insert.run({ id, title, titleZh, body, bodyZh, sortOrder });
+  });
+}
+
 function seedCatalog() {
   db.exec("CREATE TABLE IF NOT EXISTS app_flags (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
   const pathsSeeded = db.prepare("SELECT value FROM app_flags WHERE key = 'paths_seeded'").get();
@@ -243,6 +269,7 @@ function seedCatalog() {
   ensureColumn("events", "location_zh");
   ensureColumn("users", "company_name");
   ensureColumn("users", "company_about");
+  seedHeritage();
 
   const upsertPath = db.prepare(`
     INSERT INTO learning_paths (id, number, category, level, title, title_zh, description, description_zh, color, icon, cert_prefix, duration, sort_order)

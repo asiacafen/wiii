@@ -167,6 +167,7 @@ function App() {
       academy: page === "academy" || page === "path",
       guidance: page === "guidance",
       about: page === "about",
+      heritage: page === "heritage",
       community: page === "community"
     }[id];
     return active ? "nav-link active" : "nav-link";
@@ -184,12 +185,13 @@ function App() {
             {page === "admin" && user?.role === "admin" ? <>
               <button className={adminTab === "accounts" ? "nav-link active" : "nav-link"} onClick={() => { setAdminTab("accounts"); setMobileOpen(false); }}>{t("Accounts")}</button>
               <button className={adminTab === "paths" ? "nav-link active" : "nav-link"} onClick={() => { setAdminTab("paths"); setMobileOpen(false); }}>{t("Learning paths")}</button>
+              <button className={adminTab === "heritage" ? "nav-link active" : "nav-link"} onClick={() => { setAdminTab("heritage"); setMobileOpen(false); }}>{t("Heritage")}</button>
             </> : <>
               <button className={navClass("home")} onClick={() => go("home")}>{t("Home")}</button>
               <button className={navClass("about")} onClick={() => go("about")}>{t("About CAFEN")}</button>
               <button className={navClass("community")} onClick={() => go("community")}>{t("Community")}</button>
               <button className={navClass("academy")} onClick={() => go("academy")}>{t("Academy")}</button>
-              <button className={navClass("guidance")} onClick={() => go("guidance")}>{t("Guidance")}</button>
+              <button className={navClass("heritage")} onClick={() => go("heritage")}>{t("Heritage")}</button>
             </>}
           </nav>
         </div>
@@ -199,6 +201,23 @@ function App() {
           <div className="menu-wrap">
             <button className="menu-button" onClick={() => setMobileOpen(!mobileOpen)} aria-label={t("Menu")}>{mobileOpen ? <X /> : <Menu />}</button>
             {mobileOpen && <div className="more-menu">
+              <div className="menu-pages">
+                {page === "admin" && user?.role === "admin" ? <>
+                  <button className={adminTab === "accounts" ? "active" : ""} onClick={() => { setAdminTab("accounts"); setMobileOpen(false); }}>{t("Accounts")}</button>
+                  <button className={adminTab === "paths" ? "active" : ""} onClick={() => { setAdminTab("paths"); setMobileOpen(false); }}>{t("Learning paths")}</button>
+                  <button className={adminTab === "heritage" ? "active" : ""} onClick={() => { setAdminTab("heritage"); setMobileOpen(false); }}>{t("Heritage")}</button>
+                </> : <>
+                  <button className={page === "home" ? "active" : ""} onClick={() => go("home")}>{t("Home")}</button>
+                  <button className={page === "about" ? "active" : ""} onClick={() => go("about")}>{t("About CAFEN")}</button>
+                  <button className={page === "community" ? "active" : ""} onClick={() => go("community")}>{t("Community")}</button>
+                  <button className={page === "academy" || page === "path" ? "active" : ""} onClick={() => go("academy")}>{t("Academy")}</button>
+                  <button className={page === "heritage" ? "active" : ""} onClick={() => go("heritage")}>{t("Heritage")}</button>
+                </>}
+              </div>
+              <div className="menu-account">
+                <button onClick={() => go("membership")}>{user ? t("Membership") : t("Become a member")}</button>
+                {user ? <button className={page === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}>{user.fullName.split(" ")[0]}</button> : <button className={page === "auth" ? "active" : ""} onClick={() => askAuth("login")}>{t("Log in")}</button>}
+              </div>
               <LanguageSwitch />
               {user && <button className={page === "settings" ? "active" : ""} onClick={() => go("settings")}>{t("Settings")}</button>}
               {user && <button onClick={logout}>{t("Log out")}</button>}
@@ -216,6 +235,7 @@ function App() {
         {page === "dashboard" && user && <Dashboard user={user} paths={paths} openPath={openPath} onCertificate={openCertificate} />}
         {page === "settings" && user && <Settings user={user} onSaved={setUser} />}
         {page === "about" && <About />}
+        {page === "heritage" && <Heritage go={go} />}
         {page === "guidance" && <Guidance />}
         {page === "community" && <Community user={user} askAuth={askAuth} />}
         {page === "membership" && <Membership user={user} />}
@@ -235,7 +255,6 @@ function Home({ go, openPath, paths }) {
   const { lang, t } = useLang();
   const pillars = [
     [BookOpen, "Learning", "Lessons, notes and an assessment on each path.", () => go("academy")],
-    [Compass, "Guidance", "Practical guides for AI tools, business and market entry.", () => go("guidance")],
     [Award, "Certification", "A unique number and a public check when a path is complete.", () => go("verify")],
     [Users, "Networking", "Meet women building businesses across China and ASEAN.", () => go("community")]
   ];
@@ -244,7 +263,7 @@ function Home({ go, openPath, paths }) {
       <div className="hero-content">
         <div className="eyebrow"><span className="eyebrow-line"></span> {t("A network without borders")}</div>
         <h1>{lang === "zh" ? <>赋能女性。<br /><em>联结市场。</em><br />共创未来。</> : <>Empowering women.<br /><em>Connecting markets.</em><br />Building the future.</>}</h1>
-        <p className="hero-desc">{t("A learning and business ecosystem for women entrepreneurs across China and ASEAN — knowledge, practical guidance, certificates that can be checked, and a network for collaboration.")}</p>
+        <p className="hero-desc">{t("Empowering women drives lasting economic growth and innovation. We connect women across China and ASEAN with industry ready skills, verifiable credentials, and international business opportunities.")}</p>
         <div className="hero-buttons">
           <button className="button button-primary" onClick={() => go("academy")}>{t("Explore learning paths")} <ArrowRight size={17} /></button>
           <button className="button button-outline" onClick={() => go("about")}>{t("Discover our vision")}</button>
@@ -256,19 +275,25 @@ function Home({ go, openPath, paths }) {
       <span>{t("LEARN WITH PURPOSE")}</span><i></i><span>{t("GROW WITH CONFIDENCE")}</span><i></i><span>{t("CONNECT BEYOND BORDERS")}</span>
     </section>
     <section className="section intro-section">
-      <div className="section-kicker">{t("WHY CAFEN EXISTS")}</div>
+      <div className="section-kicker">{t("OUR SHARED MISSION")}</div>
       <div className="intro-grid">
-        <h2>{lang === "zh" ? <>机遇不应<br />受地域边界<br /><em>限制。</em></> : <>Opportunity should<br />never be limited<br /><em>by borders.</em></>}</h2>
+        <h2>{lang === "zh" ? <>赋能中国与<br />东盟的<em>女性。</em></> : <>Empowering women<br />across China<br /><em>and ASEAN.</em></>}</h2>
         <div className="intro-copy">
-          <p>{t("Technology, artificial intelligence and cross-border business are changing how companies grow. Many women entrepreneurs still meet the same barriers: uneven access to technical skills, thin international networks, little practical guidance, and few paths into China–ASEAN collaboration.")}</p>
-          <p>{t("CAFEN is here to close that gap. Members learn a tool, practise it in a business, earn a certificate that anyone can check, and meet founders on both sides of the corridor. The aim is larger than a course list. It is to help women entrepreneurs become a force in their markets and communities.")}</p>
-          <button className="inline-link" onClick={() => go("about")}>{t("Our story")} <ArrowUpRight size={16} /></button>
+          <p>{t("Empowerment is never just about how far one person can go alone. It is about how many others we lift forward with us.")}</p>
+          <p>{t("We believe knowledge must do more than build businesses. It must empower, protect, and give a strong voice to every woman, creating a society where women feel safe, respected, and free to thrive.")}</p>
+          <p>{t("Today, transformative technologies from artificial intelligence to green innovation are opening doors once reserved only for giants. Yet technology alone does not create success. People do. By uniting real world industry experience with practical education, we equip women across China and Southeast Asia with the digital tools, adaptability, and confidence to compete beyond borders.")}</p>
+          <p>{t("Together with Guangdong Women Polytechnic, APR Electronic Services, Lingnan Artisan Polytechnic, Branding Association of Malaysia, International Women's Federation of Commerce and Industry, Corporate Sustainability and Up Fashion Network, TAR UMT SME Centre, New Era University College, and E3 Network, we turn shared knowledge into lasting cross border partnerships.")}</p>
         </div>
       </div>
     </section>
+    <section className="mission-band">
+      <div className="mission-mark"><Globe2 size={30} /></div>
+      <div><div className="section-kicker light">{t("OUR SHARED MISSION")}</div><h2>{t("At CAFEN, we turn bold ambition into unstoppable capability.")}</h2><p>{t("By connecting women across China and ASEAN with AI driven business skills, vocational training, and a sisterhood of driven leaders, we help every woman claim her voice, her career, and her financial freedom.")}</p></div>
+      <button className="button button-light" onClick={() => go("community")}>{t("Join our network")} <ArrowRight size={16} /></button>
+    </section>
     <section className="section">
       <div className="section-kicker">{t("THE PLATFORM")}</div>
-      <h2>{lang === "zh" ? <>CAFEN 推动你前进的<br /><em>四种方式。</em></> : <>Four ways CAFEN<br /><em>moves you forward.</em></>}</h2>
+      <h2>{lang === "zh" ? <>CAFEN 推动你前进的<br /><em>三种方式。</em></> : <>Three ways CAFEN<br /><em>moves you forward.</em></>}</h2>
       <div className="pillars-grid">
         {pillars.map(([Icon, title, copy, action]) => (
           <button className="pillar" key={title} onClick={action}><Icon size={22} /><h3>{t(title)}</h3><p>{t(copy)}</p></button>
@@ -279,11 +304,6 @@ function Home({ go, openPath, paths }) {
       <div className="section-heading"><div><div className="section-kicker">{t("THE CAFEN ACADEMY")}</div><h2>{lang === "zh" ? <>推动事业向前的<br /><em>知识。</em></> : <>Knowledge that moves<br /><em>business forward.</em></>}</h2></div><button className="inline-link" onClick={() => go("academy")}>{t("View all learning paths")} <ArrowRight size={16} /></button></div>
       <div className="path-grid">{paths.slice(0, 3).map((path) => <PathCard key={path.id} path={path} progress={path.completedCount} onClick={() => openPath(path)} />)}</div>
     </section>
-    <section className="mission-band">
-      <div className="mission-mark"><Globe2 size={30} /></div>
-      <div><div className="section-kicker light">{t("OUR SHARED AMBITION")}</div><h2>{t("One network. Many possibilities.")}</h2><p>{t("Building bridges between knowledge, entrepreneurship and cross-border collaboration.")}</p></div>
-      <button className="button button-light" onClick={() => go("community")}>{t("Be part of the network")} <ArrowRight size={16} /></button>
-    </section>
     <section className="section how-section">
       <div className="section-kicker">{t("YOUR JOURNEY")}</div><h2>{lang === "zh" ? <>带着目标学习。<br /><em>每一步都在成长。</em></> : <>Learn with purpose.<br /><em>Grow with every step.</em></>}</h2>
       <div className="steps-grid">
@@ -291,6 +311,25 @@ function Home({ go, openPath, paths }) {
       </div>
     </section>
   </>;
+}
+
+function Heritage({ go }) {
+  const { lang, t, pick } = useLang();
+  const [items, setItems] = useState([]);
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    api("/api/heritage").then((data) => setItems(data.items)).catch((err) => setError(err.message)).finally(() => setLoaded(true));
+  }, []);
+  return <div className="page-wrap">
+    <div className="page-hero"><div className="section-kicker">{t("INTANGIBLE CULTURAL HERITAGE")}</div><h1>{lang === "zh" ? <>非物质文化遗产</> : <>Intangible cultural <em>heritage.</em></>}</h1></div>
+    {error && <p className="form-error">{t(error)}</p>}
+    {loaded && !error && items.length === 0 && <p className="loading-note">{t("Nothing here yet.")}</p>}
+    <div className="craft-grid">{items.map((item) => <article className="craft-card" key={item.id}>
+      {(item.media || []).length > 0 && <div className="craft-media">{item.media.map((file) => file.kind === "video" ? <video key={file.url} src={file.url} controls playsInline /> : <img key={file.url} src={file.url} alt="" />)}</div>}
+      <h3>{pick(item.title, item.titleZh)}</h3><p>{pick(item.body, item.bodyZh)}</p><button className="inline-link" onClick={() => go("community")}>{t("See upcoming sessions")} <ArrowUpRight size={16} /></button>
+    </article>)}</div>
+  </div>;
 }
 
 function PathCard({ path, onClick, progress = 0 }) {
@@ -311,7 +350,7 @@ function PathCard({ path, onClick, progress = 0 }) {
 function Academy({ search, setSearch, paths, openPath, go }) {
   const { lang, t } = useLang();
   return <div className="page-wrap">
-    <div className="page-hero"><div className="section-kicker">{t("LEARN WITH CAFEN")}</div><h1>{lang === "zh" ? <>找到你的下一段<br /><em>学习旅程。</em></> : <>Find your next<br /><em>learning journey.</em></>}</h1><p>{t("Five paths, each with lessons and a final assessment. Progress stays on your member account.")}</p></div>
+    <div className="page-hero"><div className="section-kicker">{t("LEARN WITH CAFEN")}</div><h1>{lang === "zh" ? <>把远大的愿望变成<br /><em>切实的能力。</em></> : <>Turn bold ambition into<br /><em>unstoppable capability.</em></>}</h1><p>{t("Explore structured learning paths designed to bridge practical industry skills, digital innovation, and timeless cultural craft. Complete guided lessons, earn verifiable credentials, and track every milestone directly on your member account.")}</p></div>
     <div className="academy-toolbar"><div className="search-box"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search learning paths...")} /></div><span>{paths.length} {t("learning paths")}</span></div>
     <div className="path-grid academy-grid">{paths.map((path) => <PathCard key={path.id} path={path} progress={path.completedCount} onClick={() => openPath(path)} />)}</div>
     <div className="resource-panel"><div><div className="section-kicker">{t("Guidance")}</div><h2>{lang === "zh" ? <>课程之外的<br /><em>实用指南。</em></> : <>Guides for the work<br /><em>around the lessons.</em></>}</h2></div><button className="button button-primary" onClick={() => go("guidance")}>{t("Open the guidance library")} <ArrowRight size={16} /></button></div>
@@ -510,10 +549,9 @@ function Dashboard({ user, paths, openPath, onCertificate }) {
 
 function About() {
   const { lang, t } = useLang();
-  return <div className="page-wrap"><div className="page-hero"><div className="section-kicker">{t("ABOUT CAFEN")}</div><h1>{lang === "zh" ? <>一起更强。<br /><em>一起更远。</em></> : <>Stronger together.<br /><em>Further together.</em></>}</h1><p>{t("CAFEN — China–ASEAN Female Entrepreneurs Network — is a platform for learning, guidance, certification and collaboration across borders.")}</p></div>
-    <div className="about-story"><div className="about-logo"><img src="/cafen-logo.png" alt="CAFEN emblem" /></div><div><div className="section-kicker">{t("OUR STORY")}</div><h2>{lang === "zh" ? <>让每一位女性都能<em>获得机会</em>的未来。</> : <>A future where every woman can <em>access opportunity.</em></>}</h2><p>{t("The network exists because skill, guidance and a trusted introduction should not stop at a border. Members keep a learning record, and a certificate can be checked by anyone who has its number.")}</p><p>{t("Through structured paths, practical guides and a member directory, CAFEN supports women who are building businesses between China and ASEAN.")}</p></div></div>
-    <div className="values-grid">{[[Target, "Our mission", "Make practical learning and business knowledge more accessible."], [Globe2, "Our reach", "Encourage exchange across China and ASEAN."], [HeartHandshake, "Our belief", "Progress grows when women learn, collaborate and support one another."]].map(([Icon, title, copy]) => <div className="value-card" key={title}><Icon /><h3>{t(title)}</h3><p>{t(copy)}</p></div>)}</div>
-    <div className="disclaimer-box"><b>{t("About this concept")}</b><p>{t("Organisational history, partnerships, accreditation and the names of signatories should be confirmed by CAFEN before a public launch. Membership prices shown in the product are proposed samples.")}</p></div></div>;
+  return <div className="page-wrap"><div className="page-hero"><div className="section-kicker">{t("ABOUT CAFEN")}</div><h1>{lang === "zh" ? <>一起更强。<br /><em>一起更远。</em></> : <>Stronger together.<br /><em>Further together.</em></>}</h1><p>{t("CAFEN (China–ASEAN Female Entrepreneurs Network) unites education and industry across borders, equipping women with practical skills, trusted mentorship, verifiable certification, and real enterprise opportunities.")}</p></div>
+    <div className="about-story"><div className="about-logo"><img src="/cafen-logo.png" alt="CAFEN emblem" /></div><div><div className="section-kicker">{t("OUR STORY")}</div><h2>{lang === "zh" ? <>创办背后的<em>故事</em></> : <>Story behind the creation</>}</h2><p>{t("Across Asia, many talented women carry quiet pressures behind closed doors, holding back their ambitions for fear of judgment or lack of support. CAFEN was created to change that reality by proving that knowledge should do more than build businesses. CAFEN will honor their dignity and give every woman a confident voice.")}</p><p>{t("At CAFEN, we turn care into real capability. By connecting women across China and ASEAN with practical AI and vocational skills, trusted mentorship, and true financial freedom, we build a safe and respectful sisterhood where no woman ever has to walk her journey alone.")}</p></div></div>
+    <div className="values-grid">{[[Target, "Our mission", "Make practical learning and business knowledge more accessible."], [Globe2, "Our reach", "Encourage exchange across China and ASEAN."], [HeartHandshake, "Our belief", "Progress grows when women learn, collaborate and support one another."]].map(([Icon, title, copy]) => <div className="value-card" key={title}><Icon /><h3>{t(title)}</h3><p>{t(copy)}</p></div>)}</div></div>;
 }
 
 function Guidance() {
@@ -904,12 +942,12 @@ function PathAdmin() {
     {message && <p className="price-note">{message}</p>}
     <div className="path-admin">
       <div className="path-admin-list">
-        <button className="button button-primary button-small" type="button" onClick={() => { setDraft(blankPath()); setPageIndex(0); setDocLang("en"); setRenaming(false); setMessage(""); setError(""); }}>{t("Add a path")}</button>
+        <button className="button button-primary button-small" type="button" onClick={() => { setDraft(blankPath()); setPageIndex(0); setDocLang("en"); setRenaming(false); setMessage(""); setError(""); }}>{t("Add a course")}</button>
         {(draft && !draft.id ? [draft] : []).concat(paths).map((item) => {
           const open = draft && (draft.id ? draft.id === item.id : item === draft);
           const lessons = open ? draft.lessons : [];
           return <div key={item.id || "new-path"}>
-            <button type="button" className={open ? "guide-button active" : "guide-button"} onClick={() => { if (open) return; setDraft(item === draft ? item : structuredClone(paths.find((path) => path.id === item.id) || item)); setPageIndex(0); setDocLang("en"); setRenaming(false); setMessage(""); setError(""); }}><b>{item.title || t("Add a path")}</b><span>{item.titleZh}</span></button>
+            <button type="button" className={open ? "guide-button active" : "guide-button"} onClick={() => { if (open) return; setDraft(item === draft ? item : structuredClone(paths.find((path) => path.id === item.id) || item)); setPageIndex(0); setDocLang("en"); setRenaming(false); setMessage(""); setError(""); }}><b>{item.title || t("Add a course")}</b><span>{item.titleZh}</span></button>
             {open && <div className="path-parts">
               {lessons.map((lesson, index) => <div className="path-part" key={lesson.id || `part-${index}`}>
                 <button type="button" className={index === pageIndex ? "part-button active" : "part-button"} onClick={() => openPage(index)}>{lesson.title || `${t("Page")} ${index + 1}`}</button>
@@ -921,8 +959,8 @@ function PathAdmin() {
         })}
       </div>
       {draft && <form className="path-editor" onSubmit={save}>
-        <div><label>{t("English title")}</label><input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required /></div>
-        <div><label>{t("Chinese title")}</label><input value={draft.titleZh} onChange={(event) => setDraft({ ...draft, titleZh: event.target.value })} /></div>
+        <div><label>{t("Title")}</label><input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required /></div>
+        <div><label>{t("Subtitle")}</label><input value={draft.titleZh} onChange={(event) => setDraft({ ...draft, titleZh: event.target.value })} /></div>
         <div><label>{t("Description")}</label><textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></div>
         <div><label>{t("Chinese description")}</label><textarea value={draft.descriptionZh} onChange={(event) => setDraft({ ...draft, descriptionZh: event.target.value })} /></div>
         <div className="path-editor-row">
@@ -984,6 +1022,106 @@ function PathAdmin() {
         <div className="path-editor-actions">
           <button className="button button-primary" disabled={busy} type="submit">{t("Save path")}</button>
           {draft.id && <button className="button button-outline" disabled={busy} type="button" onClick={remove}>{t("Delete path")}</button>}
+        </div>
+      </form>}
+    </div>
+  </div>;
+}
+
+function HeritageAdmin() {
+  const { t } = useLang();
+  const blank = () => ({ id: "", title: "", titleZh: "", body: "", bodyZh: "", media: [] });
+  const [items, setItems] = useState([]);
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const load = async (keepId) => {
+    const data = await api("/api/admin/heritage");
+    setItems(data.items);
+    if (keepId) {
+      const match = data.items.find((item) => item.id === keepId);
+      if (match) setDraft({ ...match, media: match.media || [] });
+    }
+  };
+  useEffect(() => {
+    load().catch((err) => setError(err.message));
+  }, []);
+  const save = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await api(draft.id ? `/api/admin/heritage/${draft.id}` : "/api/admin/heritage", { method: draft.id ? "PATCH" : "POST", body: draft });
+      setMessage(`${data.item.title} ${t(draft.id ? "was updated." : "was created.")}`);
+      await load(data.item.id);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addMedia = async (fileList) => {
+    const files = [...fileList];
+    if (!files.length) return;
+    setError("");
+    for (const file of files) {
+      try {
+        const response = await fetch("/api/admin/media", {
+          method: "POST",
+          credentials: "include",
+          headers: { "content-type": file.type || "application/octet-stream", "x-filename": encodeURIComponent(file.name || "file") },
+          body: file
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Request failed");
+        setDraft((current) => current ? { ...current, media: [...(current.media || []), { url: data.url, kind: data.kind, name: data.name }] } : current);
+      } catch (err) {
+        setError(err.message);
+      }
+    }
+  };
+  const remove = async () => {
+    if (!draft?.id || !window.confirm(`${t("Delete")} ${draft.title}?`)) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await api(`/api/admin/heritage/${draft.id}`, { method: "DELETE" });
+      setMessage(`${draft.title} ${t("was deleted.")}`);
+      setDraft(null);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div>
+    {error && <p className="form-error">{t(error)}</p>}
+    {message && <p className="price-note">{message}</p>}
+    <div className="path-admin">
+      <div className="path-admin-list">
+        <button className="button button-primary button-small" type="button" onClick={() => { setDraft(blank()); setMessage(""); setError(""); }}>{t("Add a heritage item")}</button>
+        {(draft && !draft.id ? [draft] : []).concat(items).map((item) => {
+          const open = draft && (draft.id ? draft.id === item.id : item === draft);
+          return <button type="button" className={open ? "guide-button active" : "guide-button"} key={item.id || "new-heritage"} onClick={() => { if (open) return; setDraft(item === draft ? item : { ...(items.find((row) => row.id === item.id) || item) }); setMessage(""); setError(""); }}><b>{item.title || t("Add a heritage item")}</b><span>{item.titleZh}</span></button>;
+        })}
+      </div>
+      {draft && <form className="path-editor" onSubmit={save}>
+        <div><label>{t("English title")}</label><input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required /></div>
+        <div><label>{t("Chinese title")}</label><input value={draft.titleZh} onChange={(event) => setDraft({ ...draft, titleZh: event.target.value })} /></div>
+        <div><label>{t("Description")}</label><textarea value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })} required /></div>
+        <div><label>{t("Chinese description")}</label><textarea value={draft.bodyZh} onChange={(event) => setDraft({ ...draft, bodyZh: event.target.value })} /></div>
+        <div className="heritage-upload">
+          <label className="media-picker">{t("Photo")}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={(event) => { addMedia(event.target.files || []); event.target.value = ""; }} /></label>
+          <label className="media-picker">{t("Video")}<input type="file" accept="video/mp4,video/webm" onChange={(event) => { addMedia(event.target.files || []); event.target.value = ""; }} /></label>
+        </div>
+        {(draft.media || []).length > 0 && <div className="heritage-media-list">{draft.media.map((file) => <figure key={file.url}>{file.kind === "video" ? <video src={file.url} /> : <img src={file.url} alt="" />}<span>{file.name || file.url}</span><button type="button" className="text-button" onClick={() => setDraft({ ...draft, media: draft.media.filter((item) => item.url !== file.url) })}>{t("Remove")}</button></figure>)}</div>}
+        <div className="path-editor-actions">
+          <button className="button button-primary" disabled={busy} type="submit">{t("Save")}</button>
+          {draft.id && <button className="button button-outline" disabled={busy} type="button" onClick={remove}>{t("Delete")}</button>}
         </div>
       </form>}
     </div>
@@ -1064,8 +1202,8 @@ function Admin({ currentUserId, tab }) {
     }
   };
   return <div className="page-wrap admin-page">
-    <div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{lang === "zh" ? <>管理<br /><em>账号与课程。</em></> : <>Manage<br /><em>accounts and paths.</em></>}</h1><p>{t("Create an account, set the company shown in the directory, or change a membership. Add, edit, or delete a learning path and its lessons.")}</p></div>
-    {tab === "paths" ? <PathAdmin /> : <>
+    <div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{lang === "zh" ? <>管理<br /><em>账号与课程。</em></> : <>Manage<br /><em>accounts and paths.</em></>}</h1><p>{t("Create an account, set the company shown in the directory, or change a membership. Add, edit, or delete a learning path and its lessons. The heritage page works the same way.")}</p></div>
+    {tab === "paths" ? <PathAdmin /> : tab === "heritage" ? <HeritageAdmin /> : <>
     {error && <p className="form-error">{t(error)}</p>}
     {message && <p className="price-note">{message}</p>}
     <form className="admin-create" onSubmit={createAccount}>
@@ -1137,7 +1275,7 @@ function CertificateModal({ certificate, onClose }) {
         <div className="cert-sign"><b>{t(certificate.signatory)}</b><small>{formatDate(certificate.issuedAt, lang)}</small></div>
         {certificate.qrDataUrl ? <img className="cert-qr" src={certificate.qrDataUrl} alt="QR code linking to certificate verification" /> : <div className="cert-qr fake-qr"><QrCode size={42} /></div>}
         <div className="cert-mark">
-          {(certificate.partners || []).length > 0 && <div className="cert-partner-row">{certificate.partners.map((partner) => <img className="cert-partner" key={partner.src} src={partner.src} alt={partner.name} />)}</div>}
+          {(certificate.partners || []).length > 0 && <div className="cert-partner-row"><span className="cert-cocert">{t("Co-certified by")}</span>{certificate.partners.map((partner) => <img className={partner.src.includes("/apr.") ? "cert-partner cert-partner-apr" : "cert-partner"} key={partner.src} src={partner.src} alt={partner.name} />)}</div>}
           <b>{certificate.number}</b>
           <small>{certificate.status === "valid" ? t("Scan the code to verify") : t("Revoked")}</small>
         </div>
@@ -1151,7 +1289,7 @@ function CertificateModal({ certificate, onClose }) {
 
 function Footer({ go }) {
   const { t } = useLang();
-  return <footer className="footer"><div className="footer-main"><div className="footer-brand"><img src="/cafen-logo.png" alt="CAFEN logo" /><div><b>CAFEN</b><small>CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</small></div></div><p>{t("Empowering women. Connecting markets. Building the future.")}</p><div className="footer-links"><button onClick={() => go("about")}>{t("About")}</button><button onClick={() => go("academy")}>{t("Academy")}</button><button onClick={() => go("guidance")}>{t("Guidance")}</button><button onClick={() => go("community")}>{t("Community")}</button><button onClick={() => go("verify")}>{t("Verify certificate")}</button></div></div><div className="footer-bottom"><span>© 2026 CAFEN</span><span>LEARN · CONNECT · GROW</span></div></footer>;
+  return <footer className="footer"><div className="footer-main"><div className="footer-brand"><img src="/cafen-logo.png" alt="CAFEN logo" /><div><b>CAFEN</b><small>CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</small></div></div><p>{t("Empowering women. Connecting markets. Building the future.")}</p><div className="footer-links"><button onClick={() => go("about")}>{t("About")}</button><button onClick={() => go("heritage")}>{t("Heritage")}</button><button onClick={() => go("academy")}>{t("Academy")}</button><button onClick={() => go("guidance")}>{t("Guidance")}</button><button onClick={() => go("community")}>{t("Community")}</button><button onClick={() => go("verify")}>{t("Verify certificate")}</button></div></div><div className="footer-bottom"><span>© 2026 CAFEN</span><span>LEARN · CONNECT · GROW</span></div></footer>;
 }
 
 createRoot(document.getElementById("root")).render(<LanguageProvider><App /></LanguageProvider>);

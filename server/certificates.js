@@ -15,7 +15,9 @@ import { HttpError } from "./errors.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PARTNERS = [
-  { src: "/partners/lingnan-artisan.jpg", name: "岭南工匠学院 Lingnan Artisan Polytechnic" }
+  { src: "/partners/gdwp.png", name: "广东女子职业技术学院 Guangdong Women Polytechnic" },
+  { src: "/partners/apr.jpg", name: "APR Electronic Services" },
+  { src: "/partners/lingnan-seal.png", name: "岭南工匠学院 Lingnan Artisan Polytechnic" }
 ];
 
 const FONT_CANDIDATES = [
@@ -364,11 +366,28 @@ export async function certificatePdf(user, number, lang = "en") {
     .filter((file) => fs.existsSync(file));
   const mark = 46;
   if (marks.length) {
-    const rowWidth = marks.length * mark + (marks.length - 1) * 4;
+    const lines = language === "zh" ? ["联合", "认证"] : ["Co-Certified", "by"];
+    const boxes = marks.map((file) => {
+      const image = doc.openImage(file);
+      const boxWidth = image.width / image.height * mark;
+      return { image, boxWidth };
+    });
+    applyFont(doc, lines[0], 8, "regular");
+    const labelWidth = Math.max(...lines.map((line) => doc.widthOfString(line)));
+    const gap = 4;
+    const rowWidth = labelWidth + 8 + boxes.reduce((sum, box) => sum + box.boxWidth, 0) + (boxes.length - 1) * gap;
     let markX = rightX + columnWidth - rowWidth;
-    for (const file of marks) {
-      doc.image(file, markX, textTop - mark - 3, { fit: [mark, mark], align: "center", valign: "center" });
-      markX += mark + 4;
+    const markY = textTop - mark - 3;
+    const lineHeight = 10;
+    const labelY = markY + (mark - lines.length * lineHeight) / 2;
+    doc.fillColor("#6e7884");
+    lines.forEach((line, index) => {
+      doc.text(line, markX, labelY + index * lineHeight, { lineBreak: false, width: labelWidth, align: "right" });
+    });
+    markX += labelWidth + 8;
+    for (const box of boxes) {
+      doc.image(box.image, markX, markY, { width: box.boxWidth, height: mark });
+      markX += box.boxWidth + gap;
     }
   }
   applyFont(doc, row.certificate_number, 8, "regular");
