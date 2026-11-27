@@ -228,9 +228,12 @@ function quizPayload(lesson) {
 }
 
 function seedCatalog() {
+  db.exec("CREATE TABLE IF NOT EXISTS app_flags (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  const pathsSeeded = db.prepare("SELECT value FROM app_flags WHERE key = 'paths_seeded'").get();
   ensureColumn("learning_paths", "description_zh");
   ensureColumn("lessons", "summary_zh");
   ensureColumn("lessons", "body_zh");
+  ensureColumn("lessons", "media_json");
   ensureColumn("guides", "summary_zh");
   ensureColumn("guides", "body_zh");
   ensureColumn("plans", "name_zh");
@@ -238,6 +241,8 @@ function seedCatalog() {
   ensureColumn("plans", "features_zh_json");
   ensureColumn("events", "summary_zh");
   ensureColumn("events", "location_zh");
+  ensureColumn("users", "company_name");
+  ensureColumn("users", "company_about");
 
   const upsertPath = db.prepare(`
     INSERT INTO learning_paths (id, number, category, level, title, title_zh, description, description_zh, color, icon, cert_prefix, duration, sort_order)
@@ -283,6 +288,7 @@ function seedCatalog() {
   `);
 
   transaction(() => {
+    if (!pathsSeeded) {
     for (const pathRow of paths) {
       upsertPath.run({
         id: pathRow.id,
@@ -314,6 +320,8 @@ function seedCatalog() {
           quizJson: quizPayload(lesson)
         });
       });
+    }
+    db.prepare("INSERT INTO app_flags (key, value) VALUES ('paths_seeded', '1')").run();
     }
     for (const guide of guides) {
       upsertGuide.run({

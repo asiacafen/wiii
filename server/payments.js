@@ -38,6 +38,7 @@ function applyPaid(payment) {
 export function createCheckout({ user, planCode, pathId }) {
   const plan = db.prepare("SELECT * FROM plans WHERE code = ?").get(planCode);
   if (!plan) throw new HttpError(404, "That membership plan was not found.");
+  if (plan.code !== "path") throw new HttpError(403, "Membership is set by an administrator.");
   if (plan.code === "path") {
     const pathRow = db.prepare("SELECT id, title FROM learning_paths WHERE id = ?").get(pathId);
     if (!pathRow) throw new HttpError(400, "Choose a learning path to purchase.");
@@ -69,6 +70,7 @@ export function confirmCheckout({ user, paymentId }) {
     if (!payment) throw new HttpError(404, "That order was not found.");
     const plan = db.prepare("SELECT * FROM plans WHERE code = ?").get(payment.plan_code);
     if (payment.status === "paid") return presentPayment(payment, plan);
+    if (plan.code !== "path") throw new HttpError(403, "Membership is set by an administrator.");
     if (payment.status !== "pending") throw new HttpError(400, "This order can no longer be paid.");
     const paidAt = new Date().toISOString();
     db.prepare("UPDATE payments SET status = 'paid', paid_at = ? WHERE id = ?").run(paidAt, payment.id);

@@ -14,6 +14,9 @@ import {
 import { HttpError } from "./errors.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const PARTNERS = [
+  { src: "/partners/lingnan-artisan.jpg", name: "岭南工匠学院 Lingnan Artisan Polytechnic" }
+];
 
 const FONT_CANDIDATES = [
   process.env.CERTIFICATE_FONT,
@@ -61,7 +64,8 @@ function present(row, qrDataUrl) {
     signatory: row.signatory,
     status: row.revoked_at ? "revoked" : "valid",
     verifyUrl: verificationUrl(row.certificate_number),
-    qrDataUrl: qrDataUrl || null
+    qrDataUrl: qrDataUrl || null,
+    partners: PARTNERS
   };
 }
 
@@ -330,7 +334,7 @@ export async function certificatePdf(user, number, lang = "en") {
 
   applyFont(doc, row.holder_name, 20, "italic");
   const nameWidth = Math.min(contentWidth - 20, doc.widthOfString(row.holder_name));
-  y = drawCenter(doc, row.holder_name, y + 6, { size: 20, color: "#9f2028", style: "italic", width: contentWidth });
+  y = drawCenter(doc, row.holder_name, y + 6, { size: 20, color: "#b18a43", style: "italic", width: contentWidth });
   const lineWidth = Math.min(contentWidth - 80, nameWidth + 70);
   doc.moveTo((width - lineWidth) / 2, y + 4).lineTo((width + lineWidth) / 2, y + 4).lineWidth(1).strokeColor("#d9c79d").stroke();
 
@@ -355,6 +359,18 @@ export async function certificatePdf(user, number, lang = "en") {
   doc.fillColor("#858d96").text(date, side, textTop + 12, { width: columnWidth, align: "left" });
 
   const rightX = qrX + qrSize + 16;
+  const marks = PARTNERS
+    .map((partner) => path.join(root, "public", partner.src.replace(/^\//, "")))
+    .filter((file) => fs.existsSync(file));
+  const mark = 46;
+  if (marks.length) {
+    const rowWidth = marks.length * mark + (marks.length - 1) * 4;
+    let markX = rightX + columnWidth - rowWidth;
+    for (const file of marks) {
+      doc.image(file, markX, textTop - mark - 3, { fit: [mark, mark], align: "center", valign: "center" });
+      markX += mark + 4;
+    }
+  }
   applyFont(doc, row.certificate_number, 8, "regular");
   doc.fillColor("#102544").text(row.certificate_number, rightX, textTop, { width: columnWidth, align: "right" });
   applyFont(doc, copy.scan, 7, "regular");

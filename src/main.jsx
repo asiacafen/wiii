@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { LanguageProvider, LanguageSwitch, useLang } from "./i18n.jsx";
 import { createRoot } from "react-dom/client";
 import {
@@ -8,6 +8,7 @@ import {
   ShieldCheck, Sparkles, Target, Users, Video, X, ChartNoAxesCombined
 } from "lucide-react";
 import { api, downloadCertificate } from "./api.js";
+import { lessonIsHtml, sanitizeLessonHtml } from "./html.js";
 import "./styles.css";
 
 const ICONS = { sparkles: Sparkles, chart: ChartNoAxesCombined, target: Target, globe: Globe2, video: Video };
@@ -49,8 +50,8 @@ function App() {
   const [checkoutError, setCheckoutError] = useState("");
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [pendingPlan, setPendingPlan] = useState(null);
-  const [authMode, setAuthMode] = useState("login");
   const [verifySeed, setVerifySeed] = useState(initialCertificate);
+  const [adminTab, setAdminTab] = useState("accounts");
 
   const refresh = async () => {
     const [me, catalog] = await Promise.all([api("/api/auth/me"), api("/api/paths")]);
@@ -98,8 +99,7 @@ function App() {
     go("path");
   };
 
-  const askAuth = (mode) => {
-    setAuthMode(mode);
+  const askAuth = () => {
     go("auth");
   };
 
@@ -107,7 +107,7 @@ function App() {
     setCheckoutError("");
     if (!user) {
       setPendingPlan({ planCode, pathId });
-      askAuth("register");
+      askAuth("login");
       return;
     }
     const data = await api("/api/checkout", { method: "POST", body: { planCode, pathId } });
@@ -172,13 +172,6 @@ function App() {
     return active ? "nav-link active" : "nav-link";
   };
 
-  const accountActions = !user && (
-    <>
-      <button className="text-button" onClick={() => askAuth("login")}>{t("Log in")}</button>
-      <button className="button button-primary button-small" onClick={() => go("membership")}>{t("Become a member")} <ArrowUpRight size={15} /></button>
-    </>
-  );
-
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -188,20 +181,25 @@ function App() {
             <span className="brand-copy"><b>CAFEN</b><small>CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</small></span>
           </button>
           <nav className="nav">
-            <button className={navClass("home")} onClick={() => go("home")}>{t("Home")}</button>
-            <button className={navClass("about")} onClick={() => go("about")}>{t("About CAFEN")}</button>
-            <button className={navClass("community")} onClick={() => go("community")}>{t("Community")}</button>
+            {page === "admin" && user?.role === "admin" ? <>
+              <button className={adminTab === "accounts" ? "nav-link active" : "nav-link"} onClick={() => { setAdminTab("accounts"); setMobileOpen(false); }}>{t("Accounts")}</button>
+              <button className={adminTab === "paths" ? "nav-link active" : "nav-link"} onClick={() => { setAdminTab("paths"); setMobileOpen(false); }}>{t("Learning paths")}</button>
+            </> : <>
+              <button className={navClass("home")} onClick={() => go("home")}>{t("Home")}</button>
+              <button className={navClass("about")} onClick={() => go("about")}>{t("About CAFEN")}</button>
+              <button className={navClass("community")} onClick={() => go("community")}>{t("Community")}</button>
+              <button className={navClass("academy")} onClick={() => go("academy")}>{t("Academy")}</button>
+              <button className={navClass("guidance")} onClick={() => go("guidance")}>{t("Guidance")}</button>
+            </>}
           </nav>
         </div>
         <div className="top-right">
-          {accountActions}
+          <button className="button button-primary button-small" onClick={() => go("membership")}>{user ? t("Membership") : t("Become a member")} <ArrowUpRight size={15} /></button>
+          {user ? <button className={page === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => go("dashboard")}>{user.fullName.split(" ")[0]}</button> : <button className={page === "auth" ? "nav-link active" : "nav-link"} onClick={() => askAuth("login")}>{t("Log in")}</button>}
           <div className="menu-wrap">
             <button className="menu-button" onClick={() => setMobileOpen(!mobileOpen)} aria-label={t("Menu")}>{mobileOpen ? <X /> : <Menu />}</button>
             {mobileOpen && <div className="more-menu">
-              <button className={page === "academy" || page === "path" ? "active" : ""} onClick={() => go("academy")}>{t("Academy")}</button>
-              <button className={page === "guidance" ? "active" : ""} onClick={() => go("guidance")}>{t("Guidance")}</button>
               <LanguageSwitch />
-              {user && <button className={page === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}>{user.fullName.split(" ")[0]}</button>}
               {user && <button className={page === "settings" ? "active" : ""} onClick={() => go("settings")}>{t("Settings")}</button>}
               {user && <button onClick={logout}>{t("Log out")}</button>}
             </div>}
@@ -218,12 +216,12 @@ function App() {
         {page === "dashboard" && user && <Dashboard user={user} paths={paths} openPath={openPath} onCertificate={openCertificate} />}
         {page === "settings" && user && <Settings user={user} onSaved={setUser} />}
         {page === "about" && <About />}
-        {page === "guidance" && <Guidance go={go} />}
-        {page === "community" && <Community user={user} go={go} askAuth={askAuth} />}
-        {page === "membership" && <Membership user={user} onCheckout={startCheckout} />}
+        {page === "guidance" && <Guidance />}
+        {page === "community" && <Community user={user} askAuth={askAuth} />}
+        {page === "membership" && <Membership user={user} />}
         {page === "verify" && <Verify seed={verifySeed} />}
-        {page === "auth" && <Auth mode={authMode} setMode={setAuthMode} onSuccess={afterAuth} />}
-        {page === "admin" && user?.role === "admin" && <Admin currentUserId={user.id} />}
+        {page === "auth" && <Auth onSuccess={afterAuth} />}
+        {page === "admin" && user?.role === "admin" && <Admin currentUserId={user.id} tab={adminTab} />}
         {page === "admin" && user && user.role !== "admin" && <div className="page-wrap"><div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{t("This account cannot manage accounts.")}</h1></div></div>}
       </main>
       <Footer go={(next) => { if (next === "verify") setVerifySeed(""); go(next); }} />
@@ -243,7 +241,6 @@ function Home({ go, openPath, paths }) {
   ];
   return <>
     <section className="hero">
-      <div className="hero-bg-orb orb-one"></div><div className="hero-bg-orb orb-two"></div>
       <div className="hero-content">
         <div className="eyebrow"><span className="eyebrow-line"></span> {t("A network without borders")}</div>
         <h1>{lang === "zh" ? <>赋能女性。<br /><em>联结市场。</em><br />共创未来。</> : <>Empowering women.<br /><em>Connecting markets.</em><br />Building the future.</>}</h1>
@@ -253,14 +250,6 @@ function Home({ go, openPath, paths }) {
           <button className="button button-outline" onClick={() => go("about")}>{t("Discover our vision")}</button>
         </div>
         <div className="hero-proof"><div className="proof-avatars"><span>中</span><span>马</span><span>东</span></div><span>{t("Learn locally. Connect globally.")}</span></div>
-      </div>
-      <div className="hero-visual">
-        <div className="hero-image-frame">
-          <img src="/cafen-logo.png" alt="CAFEN emblem" />
-          <div className="image-caption"><span className="caption-dot"></span> CHINA × ASEAN</div>
-        </div>
-        <div className="floating-note"><div className="note-icon"><Award size={19} /></div><div><b>{t("Learn. Achieve. Grow.")}</b><small>{t("Your journey, recognised.")}</small></div></div>
-        <div className="hero-stamp">{lang === "zh" ? <>女性<br /><span>向前</span><br />引领</> : <>WOMEN<br /><span>LEAD</span><br />FORWARD</>}</div>
       </div>
     </section>
     <section className="trust-strip">
@@ -332,14 +321,20 @@ function Academy({ search, setSearch, paths, openPath, go }) {
 function PathPage({ pathId, version, go, onChange, onCheckout, onCertificate }) {
   const { lang, t, pick } = useLang();
   const [path, setPath] = useState(null);
-  const [lesson, setLesson] = useState(null);
+  const [activeId, setActiveId] = useState(null);
+  const [burstId, setBurstId] = useState("");
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
 
   useEffect(() => {
     if (!pathId) return;
     let live = true;
-    api(`/api/paths/${pathId}`).then((data) => { if (live) setPath(decorate(data.path)); }).catch((err) => { if (live) setError(err.message); });
+    api(`/api/paths/${pathId}`).then((data) => {
+      if (!live) return;
+      const next = decorate(data.path);
+      setPath(next);
+      setActiveId((current) => current && next.lessons.some((item) => item.id === current) ? current : (next.lessons.find((item) => !item.completed) || next.lessons[0])?.id || null);
+    }).catch((err) => { if (live) setError(err.message); });
     return () => { live = false; };
   }, [pathId, version]);
 
@@ -355,6 +350,8 @@ function PathPage({ pathId, version, go, onChange, onCheckout, onCertificate }) 
   const completeLesson = async (item, answers) => {
     const data = await api(`/api/paths/${path.id}/lessons/${item.id}/complete`, { method: "POST", body: { answers } });
     if (data.completed) {
+      setBurstId(item.id);
+      window.setTimeout(() => setBurstId((current) => current === item.id ? "" : current), 1700);
       const detail = await api(`/api/paths/${path.id}`);
       setPath(decorate(detail.path));
       await onChange();
@@ -371,6 +368,9 @@ function PathPage({ pathId, version, go, onChange, onCheckout, onCertificate }) 
     }
   };
 
+  const active = path.lessons.find((item) => item.id === activeId) || path.lessons[0];
+  const nextLesson = path.lessons.find((item) => item.index > (active?.index ?? -1) && !item.completed) || path.lessons.find((item) => item.index > (active?.index ?? -1));
+
   return <div className="page-wrap path-detail">
     <button className="back-link" onClick={() => go("academy")}>← {t("All learning paths")}</button>
     <div className="path-detail-head">
@@ -380,23 +380,28 @@ function PathPage({ pathId, version, go, onChange, onCheckout, onCertificate }) 
         <p>{pick(path.description, path.descriptionZh)}</p>
         <div className="detail-meta"><span><BookOpen size={15} /> {total} {t("lessons")}</span><span><Clock3 size={15} /> {hours(path.duration, lang)}</span><span><GraduationCap size={15} /> {path.canCertify ? t("Certificate included") : t("Certificate is a separate access")}</span></div>
       </div>
-      <div className="path-progress-card"><div className="progress-ring" style={{ "--pct": percent }}><b>{percent}<small>%</small></b></div><span>{t("PATH PROGRESS")}</span><p>{count} {t("of")} {total} {t("lessons completed")}</p></div>
     </div>
-    <div className="lesson-layout">
-      <div className="lesson-list-panel">
-        <div className="panel-heading"><div><div className="section-kicker">{t("CURRICULUM")}</div><h2>{t("Your learning modules")}</h2></div><span>{count}/{total}</span></div>
-        {path.lessons.map((item) => {
-          const locked = !path.access;
-          return <button className="lesson-row" key={item.id} onClick={() => {
-            if (!locked) { setLesson(item); return; }
-            onCheckout("path", path.id).catch((err) => setActionError(err.message));
-          }}>
-            <span className={item.completed ? "lesson-number done" : "lesson-number"}>{item.completed ? <Check size={16} /> : String(item.index + 1).padStart(2, "0")}</span>
-            <span className="lesson-copy"><b>{pick(item.title, item.titleZh)}</b><small>{item.kind === "assessment" ? t("Assessment · 2 of 3 to pass") : t("Lesson notes · mark complete when done")}</small></span>
-            <span className="lesson-status">{locked ? t("LOCKED") : item.completed ? t("COMPLETED") : t("START")}</span>
-            {locked ? <LockKeyhole size={16} /> : <ChevronRight size={17} />}
-          </button>;
-        })}
+    <div className="path-study">
+      <aside className="path-sidebar">
+        <div className="path-track-head">
+          <span>{t("PATH PROGRESS")}</span>
+          <b>{percent}<small>%</small></b>
+          <div className={burstId ? "path-track-bar growing" : "path-track-bar"}><i style={{ width: `${percent}%` }} /></div>
+          <small>{count} {t("of")} {total} {t("lessons completed")}</small>
+        </div>
+        <div className="module-track">
+          <span className="module-line" aria-hidden="true"><i style={{ height: `${percent}%` }} /></span>
+          {path.lessons.map((item) => {
+            const state = [item.id === active?.id ? "active" : "", item.completed ? "done" : "", item.id === burstId ? "burst" : ""].filter(Boolean).join(" ");
+            return <button className={`module-node ${state}`} key={item.id} onClick={() => setActiveId(item.id)}>
+              <span className="module-dot">{item.completed ? <Check size={15} /> : String(item.index + 1).padStart(2, "0")}</span>
+              <span className="module-copy"><b>{pick(item.title, item.titleZh)}</b><small>{!path.access ? t("LOCKED") : item.kind === "assessment" ? t("Assessment") : item.completed ? t("COMPLETED") : t("START")}</small></span>
+            </button>;
+          })}
+        </div>
+      </aside>
+      <div className="path-reader-column">
+        {active && <LessonReader key={active.id} lesson={active} path={path} burst={burstId === active.id} onComplete={(answers) => completeLesson(active, answers)} onCertificate={onCertificate} onNext={nextLesson ? () => setActiveId(nextLesson.id) : null} />}
       </div>
       <aside className="certificate-side">
         <div className="certificate-mini"><div className="cert-mini-seal"><Award size={25} /></div><small>{path.certificate ? t("LEARNING PATH CERTIFICATE") : t("CAFEN ACADEMY")}</small><h3>{lang === "zh" ? (path.certificate ? <>证书<br /><em>已签发</em></> : <>结业<br /><em>证书</em></>) : (path.certificate ? <>Certificate<br /><em>issued</em></> : <>Certificate of<br /><em>Completion</em></>)}</h3><div className="cert-rule"></div><p>{path.certificate ? path.certificate.number : t("One active path certificate. Asking again returns the same number.")}</p></div>
@@ -405,22 +410,28 @@ function PathPage({ pathId, version, go, onChange, onCheckout, onCertificate }) 
         {actionError && <p className="form-error">{t(actionError)}</p>}
         <div className="stack-buttons">
           {!path.access && <button className="button button-primary full" onClick={() => onCheckout("path", path.id).catch((err) => setActionError(err.message))}>{t("Buy this path")} <ArrowRight size={16} /></button>}
-          {!path.canCertify && <button className="button button-outline full" onClick={() => go("membership")}>{t("Compare membership")}</button>}
+          {!path.canCertify && <p className="price-note">{t("Membership is set by an administrator.")}</p>}
           {path.access && !path.canCertify && <button className="button button-outline full" onClick={() => onCheckout("path", path.id).catch((err) => setActionError(err.message))}>{t("Add certificates for this path")}</button>}
           {path.access && <button className="button button-primary full" disabled={!done || !path.canCertify} onClick={issue}>{path.certificate ? t("View certificate") : done ? t("Generate certificate") : t("Complete all lessons first")} <ArrowRight size={16} /></button>}
         </div>
       </aside>
     </div>
-    {lesson && <LessonModal lesson={lesson} path={path} onClose={() => setLesson(null)} onComplete={(answers) => completeLesson(lesson, answers)} onCertificate={onCertificate} />}
   </div>;
 }
 
-function LessonModal({ lesson, path, onClose, onComplete, onCertificate }) {
+function LessonBody({ value }) {
+  if (!value) return null;
+  if (!lessonIsHtml(value)) return <div className="lesson-body">{value}</div>;
+  return <div className="lesson-body" dangerouslySetInnerHTML={{ __html: sanitizeLessonHtml(value) }} />;
+}
+
+function LessonReader({ lesson, path, burst, onComplete, onCertificate, onNext }) {
   const { t, pick } = useLang();
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const locked = !path.access;
 
   const submit = async () => {
     setBusy(true);
@@ -428,8 +439,6 @@ function LessonModal({ lesson, path, onClose, onComplete, onCertificate }) {
     try {
       const data = await onComplete(answers);
       setResult(data);
-      if (data.completed && lesson.kind !== "assessment") onClose();
-      if (data.completed && lesson.kind === "assessment") onClose();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -437,26 +446,31 @@ function LessonModal({ lesson, path, onClose, onComplete, onCertificate }) {
     }
   };
 
-  return <div className="modal-backdrop" onClick={onClose}><div className="lesson-modal" onClick={(event) => event.stopPropagation()}>
-    <button className="modal-close" onClick={onClose}><X /></button>
-    <div className="video-placeholder"><div className="play-circle"><Play fill="currentColor" /></div><span>{t("CAFEN LEARNING MODULE")}</span></div>
+  return <article className="path-reader">
+    {burst && <div className="part-complete" role="status"><CheckCircle2 size={18} /> {t("Part complete")}</div>}
     <div className="section-kicker">{t(path.category)} · {t("LESSON")} {lesson.index + 1}</div>
     <h2>{pick(lesson.title, lesson.titleZh)}</h2>
-    <div className="lesson-body">{pick(lesson.body, lesson.bodyZh)}</div>
-    {lesson.quiz && <div style={{ marginTop: 18 }}>
-      {lesson.quiz.map((question) => <fieldset key={question.id} style={{ border: 0, padding: 0, margin: "0 0 14px" }}>
-        <legend style={{ fontSize: 13, color: "#102544", marginBottom: 8 }}>{pick(question.prompt, question.promptZh)}</legend>
-        {(pick(question.choices, question.choicesZh) || []).map((choice, index) => <button type="button" key={`${question.id}-${index}`} className={answers[question.id] === index ? "quiz-option selected" : "quiz-option"} onClick={() => setAnswers((current) => ({ ...current, [question.id]: index }))}>{choice}</button>)}
-      </fieldset>)}
-    </div>}
+    {locked ? <p className="price-note">{t("Membership is set by an administrator.")}</p> : <>
+      <LessonBody value={pick(lesson.body, lesson.bodyZh)} />
+      {(lesson.media || []).filter((item) => !String(pick(lesson.body, lesson.bodyZh) || "").includes(item.url)).map((item) => <div className="lesson-media" key={item.url}>{item.kind === "video"
+        ? <video src={item.url} controls playsInline />
+        : <img src={item.url} alt={item.name || ""} />}</div>)}
+      {lesson.quiz && <div style={{ marginTop: 18 }}>
+        {lesson.quiz.map((question) => <fieldset key={question.id} style={{ border: 0, padding: 0, margin: "0 0 14px" }}>
+          <legend style={{ fontSize: 13, color: "#102544", marginBottom: 8 }}>{pick(question.prompt, question.promptZh)}</legend>
+          {(pick(question.choices, question.choicesZh) || []).map((choice, index) => <button type="button" key={`${question.id}-${index}`} className={answers[question.id] === index ? "quiz-option selected" : "quiz-option"} onClick={() => setAnswers((current) => ({ ...current, [question.id]: index }))}>{choice}</button>)}
+        </fieldset>)}
+      </div>}
+    </>}
     {result && !result.passed && <p className="form-error">{t("Score failed", { score: result.score, correct: result.correct, total: result.total })}</p>}
     {error && <p className="form-error">{t(error)}</p>}
-    <div className="lesson-actions">
-      {!lesson.completed && <button className="button button-primary full" disabled={busy} onClick={submit}>{lesson.kind === "assessment" ? t("Submit assessment") : t("Mark lesson as complete")} <Check size={16} /></button>}
+    {!locked && <div className="lesson-actions">
+      {!lesson.completed && <button className="button button-primary" disabled={busy} onClick={submit}>{lesson.kind === "assessment" ? t("Submit assessment") : t("Mark lesson as complete")} <Check size={16} /></button>}
       {lesson.completed && <p className="muted-note">{t("This lesson is already on your record")}{lesson.score != null ? ` · ${t("score")} ${lesson.score}%` : ""}.</p>}
-      {lesson.completed && path.canCertify && <button className="button button-outline full" onClick={() => onCertificate({ type: "lesson", lessonId: lesson.id }).then(onClose).catch((err) => setError(err.message))}>{t("Get the lesson certificate")} <Award size={16} /></button>}
-    </div>
-  </div></div>;
+      {lesson.completed && onNext && <button className="button button-outline" onClick={onNext}>{t("Next part")} <ArrowRight size={16} /></button>}
+      {lesson.completed && path.canCertify && <button className="button button-outline" onClick={() => onCertificate({ type: "lesson", lessonId: lesson.id }).catch((err) => setError(err.message))}>{t("Get the lesson certificate")} <Award size={16} /></button>}
+    </div>}
+  </article>;
 }
 
 function Dashboard({ user, paths, openPath, onCertificate }) {
@@ -502,7 +516,7 @@ function About() {
     <div className="disclaimer-box"><b>{t("About this concept")}</b><p>{t("Organisational history, partnerships, accreditation and the names of signatories should be confirmed by CAFEN before a public launch. Membership prices shown in the product are proposed samples.")}</p></div></div>;
 }
 
-function Guidance({ go }) {
+function Guidance() {
   const { lang, t, pick } = useLang();
   const [guides, setGuides] = useState([]);
   const [activeId, setActiveId] = useState(null);
@@ -519,12 +533,12 @@ function Guidance({ go }) {
     {error && <p className="form-error">{t(error)}</p>}
     <div className="guide-layout">
       <div>{guides.map((guide) => <button className={guide.id === activeId ? "guide-button active" : "guide-button"} key={guide.id} onClick={() => setActiveId(guide.id)}><small>{t(guide.tag)}</small><b>{pick(guide.title, guide.titleZh)}</b></button>)}</div>
-      {active && <article className="guide-reader"><div className="section-kicker">{t(active.tag)}</div><h2>{pick(active.title, active.titleZh)}</h2>{active.locked ? <><p>{pick(active.summary, active.summaryZh)}</p><p>{t("The full guide is included with Basic membership and above.")}</p><button className="button button-primary" onClick={() => go("membership")}>{t("View membership")} <ArrowRight size={16} /></button></> : pick(active.body, active.bodyZh).split("\n\n").map((paragraph) => <p key={paragraph.slice(0, 24)}>{paragraph}</p>)}</article>}
+      {active && <article className="guide-reader"><div className="section-kicker">{t(active.tag)}</div><h2>{pick(active.title, active.titleZh)}</h2>{active.locked ? <><p>{pick(active.summary, active.summaryZh)}</p><p>{t("Membership is set by an administrator.")}</p></> : pick(active.body, active.bodyZh).split("\n\n").map((paragraph) => <p key={paragraph.slice(0, 24)}>{paragraph}</p>)}</article>}
     </div>
   </div>;
 }
 
-function Community({ user, go, askAuth }) {
+function Community({ user, askAuth }) {
   const { lang, t, pick } = useLang();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -532,16 +546,17 @@ function Community({ user, go, askAuth }) {
     api("/api/community").then(setData).catch((err) => setError(err.message));
   }, [user?.id]);
   return <div className="page-wrap">
-    <div className="page-hero"><div className="section-kicker">{t("COMMUNITY & CONNECTION")}</div><h1>{lang === "zh" ? <>更好的连接。<br /><em>更大的可能。</em></> : <>Better connections.<br /><em>Bigger possibilities.</em></>}</h1><p>{t("Premium gatherings are marked on the calendar. Member names in the directory are partly hidden.")}</p></div>
+    <div className="page-hero"><div className="section-kicker">{t("COMMUNITY & CONNECTION")}</div><h1>{lang === "zh" ? <>更好的连接。<br /><em>更大的可能。</em></> : <>Better connections.<br /><em>Bigger possibilities.</em></>}</h1><p>{t("Premium gatherings are marked on the calendar. The directory lists each company and what it does.")}</p></div>
     <div className="community-grid">
-      <div className="community-feature"><Users size={28} /><div className="section-kicker light">{t("A NETWORK THAT CONNECTS")}</div><h2>{lang === "zh" ? <>想法在共同成长中<br />生长。</> : <>Ideas grow when<br />we grow together.</>}</h2><p>{t("The directory lists members of the network. Their names are shown only in part.")}</p><button className="button button-light" onClick={() => user ? go("membership") : askAuth("register")}>{user ? t("Review membership") : t("Be part of the network")} <ArrowRight size={16} /></button></div>
+      <div className="community-feature"><Users size={28} /><div className="section-kicker light">{t("A NETWORK THAT CONNECTS")}</div><h2>{lang === "zh" ? <>想法在共同成长中<br />生长。</> : <>Ideas grow when<br />we grow together.</>}</h2><p>{t("Each listing names a company, then says what that company does.")}</p>{!user && <button className="button button-light" onClick={() => askAuth("login")}>{t("Log in")} <ArrowRight size={16} /></button>}</div>
       <div className="community-side">{(data?.events || []).map((event) => <div className="event-row" key={event.id}><b>{pick(event.title, event.titleZh)}</b><span>{formatDate(event.date, lang)} · {pick(event.location, event.locationZh)}</span>{event.locked ? <p>{t("Premium members can read the details.")}</p> : <p>{pick(event.summary, event.summaryZh)}</p>}</div>)}</div>
     </div>
     <div className="member-board">
       <div className="section-kicker">{t("MEMBER DIRECTORY")}</div>
       {error && <p className="form-error">{t(error)}</p>}
       {!user && <p className="price-note">{t("Log in to see members.")}</p>}
-      <div className="member-list">{(data?.members || []).map((member) => <article className="member-row" key={member.id}><div><b>{member.displayName}</b><small>{t(member.country)}</small></div></article>)}</div>
+      {user && !(data?.members || []).length && <p className="price-note">{t("Companies appear here after an admin adds them.")}</p>}
+      <div className="member-list">{(data?.members || []).map((member) => <article className="member-row" key={member.id}><b>{member.companyName}</b>{member.companyAbout && <p>{member.companyAbout}</p>}</article>)}</div>
     </div>
   </div>;
 }
@@ -593,7 +608,7 @@ function Settings({ user, onSaved }) {
   </form></div>;
 }
 
-function Membership({ user, onCheckout }) {
+function Membership({ user }) {
   const { lang, t, pick } = useLang();
   const [plans, setPlans] = useState([]);
   const [note, setNote] = useState("");
@@ -607,7 +622,6 @@ function Membership({ user, onCheckout }) {
     {error && <p className="form-error">{t(error)}</p>}
     {user && <p className="price-note" style={{ textAlign: "center" }}>{lang === "zh" ? `${t("You are on")} ${t(TIER_LABEL[user.membershipTier])}。` : `${t("You are on")} ${t(TIER_LABEL[user.membershipTier])}.`}</p>}
     <div className="plan-grid">{memberships.map((plan) => {
-      const owned = user && plan.tier && RANK[user.membershipTier] >= RANK[plan.tier];
       const features = lang === "zh" && plan.featuresZh ? plan.featuresZh : plan.features;
       return <article className={plan.code === "premium" ? "plan-card featured" : "plan-card"} key={plan.code}>
         <div className="section-kicker">{plan.code === "premium" ? t("RECOMMENDED") : t("Membership")}</div>
@@ -615,9 +629,14 @@ function Membership({ user, onCheckout }) {
         <div className="plan-price">{money(plan.priceCents, plan.currency)} <span>{t("sample")}</span></div>
         <p>{pick(plan.description, plan.descriptionZh)}</p>
         <ul>{features.map((feature) => <li key={feature}><CheckCircle2 size={15} /> {feature}</li>)}</ul>
-        <button className="button button-primary full" disabled={owned} onClick={() => onCheckout(plan.code).catch((err) => setError(err.message))}>{owned ? t("Included") : user ? t("Continue to confirmation") : t("Create account and continue")}</button>
       </article>;
     })}</div>
+    <div className="membership-contact">
+      <div className="section-kicker">{t("CONTACT")}</div>
+      <h2>{t("Ask about a package")}</h2>
+      <p>{t("These packages are an outline. Contact CAFEN to join. An administrator opens the account and sets the membership.")}</p>
+      <a className="button button-primary" href="mailto:hello@cafen.asia">hello@cafen.asia</a>
+    </div>
   </div>;
 }
 
@@ -656,12 +675,10 @@ function Verify({ seed }) {
   </div></div>;
 }
 
-function Auth({ mode, setMode, onSuccess }) {
+function Auth({ onSuccess }) {
   const { lang, t } = useLang();
-  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [country, setCountry] = useState("Malaysia");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async (event) => {
@@ -669,8 +686,7 @@ function Auth({ mode, setMode, onSuccess }) {
     setBusy(true);
     setError("");
     try {
-      if (mode === "register") await api("/api/auth/register", { method: "POST", body: { fullName, email, password, country } });
-      else await api("/api/auth/login", { method: "POST", body: { email, password } });
+      await api("/api/auth/login", { method: "POST", body: { email, password } });
       await onSuccess();
     } catch (err) {
       setError(err.message);
@@ -679,22 +695,302 @@ function Auth({ mode, setMode, onSuccess }) {
     }
   };
   return <div className="page-wrap verify-wrap"><form className="verify-card auth-card" onSubmit={submit}>
-    <div className="section-kicker">{mode === "register" ? t("CREATE YOUR ACCOUNT") : t("WELCOME BACK")}</div>
-    <h1>{mode === "register" ? (lang === "zh" ? <>加入<br /><em>CAFEN。</em></> : <>Join<br /><em>CAFEN.</em></>) : (lang === "zh" ? <>登录<br /><em>你的空间。</em></> : <>Log in to<br /><em>your space.</em></>)}</h1>
-    <p>{mode === "register" ? t("Use the full name you want printed on a certificate. A free account can browse. Learning access starts with membership or a path purchase.") : t("Your lessons, membership and certificates are tied to this login.")}</p>
-    {mode === "register" && <><label>{t("Full name")}</label><input value={fullName} onChange={(event) => setFullName(event.target.value)} autoComplete="name" /></>}
+    <div className="section-kicker">{t("WELCOME BACK")}</div>
+    <h1>{lang === "zh" ? <>登录<br /><em>你的空间。</em></> : <>Log in to<br /><em>your space.</em></>}</h1>
+    <p>{t("An administrator creates your account. Log in with the email they gave you.")}</p>
     <label>{t("Email")}</label>
     <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
     <label>{t("Password")}</label>
-    <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} />
-    {mode === "register" && <><label>{t("Country")}</label><select value={country} onChange={(event) => setCountry(event.target.value)}>{COUNTRIES.map((item) => <option key={item} value={item}>{t(item)}</option>)}</select></>}
+    <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
     {error && <p className="form-error">{t(error)}</p>}
-    <button className="button button-primary full" disabled={busy} type="submit">{mode === "register" ? t("Create account") : t("Log in")} <ArrowRight size={16} /></button>
-    <button className="inline-link" type="button" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>{mode === "register" ? t("I already have an account") : t("Create an account")}</button>
+    <button className="button button-primary full" disabled={busy} type="submit">{t("Log in")} <ArrowRight size={16} /></button>
   </form></div>;
 }
 
-function Admin({ currentUserId }) {
+function blankQuestion() {
+  return { id: "", prompt: "", promptZh: "", choices: ["", "", ""], choicesZh: ["", "", ""], answer: 0 };
+}
+
+function blankLesson(number = 1) {
+  return { id: "", title: `Page ${number}`, titleZh: `页面 ${number}`, summary: "", summaryZh: "", body: "", bodyZh: "", kind: "material", quiz: [], media: [] };
+}
+
+function blankPath() {
+  return { id: null, title: "", titleZh: "", description: "", descriptionZh: "", category: "TECHNOLOGY", level: "Foundation", duration: "", lessons: [blankLesson()] };
+}
+
+function PathAdmin() {
+  const { t } = useLang();
+  const [paths, setPaths] = useState([]);
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [pageIndex, setPageIndex] = useState(0);
+  const [docLang, setDocLang] = useState("en");
+  const [renaming, setRenaming] = useState(false);
+  const [loaded, setLoaded] = useState(0);
+  const editorRef = useRef(null);
+  const filled = useRef("");
+
+  const load = async (keepId) => {
+    const data = await api("/api/admin/paths");
+    setPaths(data.paths);
+    if (keepId) {
+      const match = data.paths.find((item) => item.id === keepId);
+      if (match) setDraft(structuredClone(match));
+      setLoaded((value) => value + 1);
+    }
+  };
+
+  useEffect(() => {
+    load().catch((err) => setError(err.message));
+  }, []);
+
+  const updateLesson = (index, patch) => {
+    setDraft((current) => ({
+      ...current,
+      lessons: current.lessons.map((lesson, lessonIndex) => lessonIndex === index ? { ...lesson, ...patch } : lesson)
+    }));
+  };
+
+  const activeLesson = draft?.lessons?.[pageIndex];
+  const editorStamp = draft ? `${draft.id || "new"}:${pageIndex}:${docLang}:${activeLesson?.kind || ""}:${loaded}` : "";
+
+  const draftWithPage = (current = draft) => {
+    if (!current || !editorRef.current || filled.current !== editorStamp) return current;
+    const field = docLang === "zh" ? "bodyZh" : "body";
+    const html = editorRef.current.innerHTML;
+    return {
+      ...current,
+      lessons: current.lessons.map((lesson, index) => index === pageIndex ? { ...lesson, [field]: html } : lesson)
+    };
+  };
+
+  useEffect(() => {
+    if (!editorRef.current || !activeLesson) return;
+    const raw = docLang === "zh" ? activeLesson.bodyZh : activeLesson.body;
+    const text = String(raw || "");
+    editorRef.current.innerHTML = lessonIsHtml(text)
+      ? sanitizeLessonHtml(text)
+      : text ? `<p>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")}</p>` : "";
+    filled.current = editorStamp;
+  }, [editorStamp]);
+
+  const deleteQuestion = (questionIndex) => {
+    updateLesson(pageIndex, { quiz: (activeLesson?.quiz || []).filter((_, index) => index !== questionIndex) });
+  };
+
+  const setKind = (kind) => {
+    const next = draftWithPage();
+    setDraft({
+      ...next,
+      lessons: next.lessons.map((lesson, index) => index === pageIndex ? {
+        ...lesson,
+        kind,
+        quiz: kind === "assessment" ? (lesson.quiz?.length ? lesson.quiz : [blankQuestion()]) : lesson.quiz
+      } : lesson)
+    });
+  };
+
+  const openPage = (index) => {
+    setDraft(draftWithPage());
+    setPageIndex(index);
+    setRenaming(false);
+  };
+
+  const openLang = (lang) => {
+    setDraft(draftWithPage());
+    setDocLang(lang);
+    setRenaming(false);
+  };
+
+  const addPage = () => {
+    const next = draftWithPage();
+    const number = next.lessons.length + 1;
+    setDraft({ ...next, lessons: [...next.lessons, blankLesson(number)] });
+    setPageIndex(next.lessons.length);
+    setRenaming(false);
+  };
+
+  const deletePage = (index = pageIndex) => {
+    const next = index === pageIndex ? draftWithPage() : draft;
+    if (!next) return;
+    const lessons = next.lessons.filter((_, lessonIndex) => lessonIndex !== index);
+    setDraft({ ...next, lessons });
+    setPageIndex((current) => {
+      if (!lessons.length) return 0;
+      if (current > index) return current - 1;
+      if (current === index) return Math.min(index, lessons.length - 1);
+      return current;
+    });
+    setRenaming(false);
+  };
+
+  const insertFiles = async (fileList) => {
+    const files = [...fileList];
+    if (!files.length || !editorRef.current) return;
+    setError("");
+    editorRef.current.focus();
+    for (const file of files) {
+      try {
+        const response = await fetch("/api/admin/media", {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "content-type": file.type || "application/octet-stream",
+            "x-filename": encodeURIComponent(file.name || "file")
+          },
+          body: file
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Request failed");
+        const html = data.kind === "video"
+          ? `<video src="${data.url}" controls playsinline></video>`
+          : `<img src="${data.url}" alt="">`;
+        editorRef.current.focus();
+        document.execCommand("insertHTML", false, html);
+      } catch (err) {
+        setError(err.message);
+      }
+    }
+  };
+
+  const format = (command, value) => {
+    editorRef.current?.focus();
+    document.execCommand(command, false, value);
+  };
+
+  const save = async (event) => {
+    event.preventDefault();
+    const next = draftWithPage();
+    setDraft(next);
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await api(next.id ? `/api/admin/paths/${next.id}` : "/api/admin/paths", {
+        method: next.id ? "PATCH" : "POST",
+        body: next
+      });
+      setMessage(`${data.path.title} ${t("was saved.")}`);
+      await load(data.path.id);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!draft?.id || !window.confirm(`${t("Delete")} ${draft.title}?`)) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await api(`/api/admin/paths/${draft.id}`, { method: "DELETE" });
+      setMessage(`${draft.title} ${t("was deleted.")}`);
+      setDraft(null);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <div>
+    {error && <p className="form-error">{t(error)}</p>}
+    {message && <p className="price-note">{message}</p>}
+    <div className="path-admin">
+      <div className="path-admin-list">
+        <button className="button button-primary button-small" type="button" onClick={() => { setDraft(blankPath()); setPageIndex(0); setDocLang("en"); setRenaming(false); setMessage(""); setError(""); }}>{t("Add a path")}</button>
+        {(draft && !draft.id ? [draft] : []).concat(paths).map((item) => {
+          const open = draft && (draft.id ? draft.id === item.id : item === draft);
+          const lessons = open ? draft.lessons : [];
+          return <div key={item.id || "new-path"}>
+            <button type="button" className={open ? "guide-button active" : "guide-button"} onClick={() => { if (open) return; setDraft(item === draft ? item : structuredClone(paths.find((path) => path.id === item.id) || item)); setPageIndex(0); setDocLang("en"); setRenaming(false); setMessage(""); setError(""); }}><b>{item.title || t("Add a path")}</b><span>{item.titleZh}</span></button>
+            {open && <div className="path-parts">
+              {lessons.map((lesson, index) => <div className="path-part" key={lesson.id || `part-${index}`}>
+                <button type="button" className={index === pageIndex ? "part-button active" : "part-button"} onClick={() => openPage(index)}>{lesson.title || `${t("Page")} ${index + 1}`}</button>
+                <button type="button" className="text-button" onClick={() => deletePage(index)}>{t("Delete this part")}</button>
+              </div>)}
+              <button type="button" className="text-button" onClick={addPage}>{t("Add a part")}</button>
+            </div>}
+          </div>;
+        })}
+      </div>
+      {draft && <form className="path-editor" onSubmit={save}>
+        <div><label>{t("English title")}</label><input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required /></div>
+        <div><label>{t("Chinese title")}</label><input value={draft.titleZh} onChange={(event) => setDraft({ ...draft, titleZh: event.target.value })} /></div>
+        <div><label>{t("Description")}</label><textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></div>
+        <div><label>{t("Chinese description")}</label><textarea value={draft.descriptionZh} onChange={(event) => setDraft({ ...draft, descriptionZh: event.target.value })} /></div>
+        <div className="path-editor-row">
+          <div><label>{t("Category")}</label><input value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} /></div>
+          <div><label>{t("Level")}</label><select value={draft.level} onChange={(event) => setDraft({ ...draft, level: event.target.value })}><option value="Foundation">{t("Foundation")}</option><option value="Intermediate">{t("Intermediate")}</option></select></div>
+          <div><label>{t("Duration")}</label><input value={draft.duration} onChange={(event) => setDraft({ ...draft, duration: event.target.value })} placeholder="4 lessons · 2.5 hours" /></div>
+        </div>
+        {activeLesson && <>
+          <div className="path-editor-row">
+            <div><label>{t("English title")}</label><input value={activeLesson.title} onChange={(event) => updateLesson(pageIndex, { title: event.target.value })} required /></div>
+            <div><label>{t("Chinese title")}</label><input value={activeLesson.titleZh} onChange={(event) => updateLesson(pageIndex, { titleZh: event.target.value })} /></div>
+            <div><label>{t("Kind")}</label><select value={activeLesson.kind} onChange={(event) => setKind(event.target.value)}><option value="material">{t("Lesson notes")}</option><option value="assessment">{t("Practical")}</option></select></div>
+          </div>
+          {activeLesson.kind === "assessment" ? <div className="quiz-editor">
+            {(activeLesson.quiz || []).map((question, questionIndex) => <div className="quiz-question" key={`${pageIndex}-${questionIndex}`}>
+              <div className="quiz-question-head">
+                <label>{t("Question")} {questionIndex + 1}</label>
+                <button className="text-button" type="button" onClick={() => deleteQuestion(questionIndex)}>{t("Delete question")}</button>
+              </div>
+              <input value={question.prompt} onChange={(event) => {
+                const quiz = activeLesson.quiz.map((item, itemIndex) => itemIndex === questionIndex ? { ...item, prompt: event.target.value } : item);
+                updateLesson(pageIndex, { quiz });
+              }} />
+              <input value={question.promptZh || ""} placeholder={t("Chinese title")} onChange={(event) => {
+                const quiz = activeLesson.quiz.map((item, itemIndex) => itemIndex === questionIndex ? { ...item, promptZh: event.target.value } : item);
+                updateLesson(pageIndex, { quiz });
+              }} />
+              {(question.choices || ["", "", ""]).map((choice, choiceIndex) => <input key={choiceIndex} value={choice} placeholder={`${t("Choice")} ${choiceIndex + 1}`} onChange={(event) => {
+                const choices = [...(question.choices || ["", "", ""])];
+                choices[choiceIndex] = event.target.value;
+                const quiz = activeLesson.quiz.map((item, itemIndex) => itemIndex === questionIndex ? { ...item, choices } : item);
+                updateLesson(pageIndex, { quiz });
+              }} />)}
+              <label>{t("Correct answer")}</label>
+              <select value={question.answer || 0} onChange={(event) => {
+                const quiz = activeLesson.quiz.map((item, itemIndex) => itemIndex === questionIndex ? { ...item, answer: Number(event.target.value) } : item);
+                updateLesson(pageIndex, { quiz });
+              }}>{(question.choices || ["", "", ""]).map((_, choiceIndex) => <option key={choiceIndex} value={choiceIndex}>{t("Choice")} {choiceIndex + 1}</option>)}</select>
+            </div>)}
+            <button className="text-button" type="button" onClick={() => updateLesson(pageIndex, { quiz: [...(activeLesson.quiz || []), blankQuestion()] })}>{t("Add a question")}</button>
+          </div> : <div className="word-desk">
+            <div className="word-toolbar">
+              <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => format("bold")}>{t("Bold")}</button>
+              <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => format("italic")}>{t("Italic")}</button>
+              <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => format("formatBlock", "H2")}>{t("Heading")}</button>
+              <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => format("insertUnorderedList")}>{t("List")}</button>
+              <label className="media-picker">{t("Photo")}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(event) => { insertFiles(event.target.files || []); event.target.value = ""; }} /></label>
+              <label className="media-picker">{t("Video")}<input type="file" accept="video/mp4,video/webm" onChange={(event) => { insertFiles(event.target.files || []); event.target.value = ""; }} /></label>
+            </div>
+            <div ref={editorRef} className="word-page" contentEditable role="textbox" aria-label={t("Lesson notes")} data-placeholder={t("Write here. Put a photo or video wherever the cursor is.")} suppressContentEditableWarning />
+            <div className="sheet-bar">
+              <div className="sheet-langs">
+                <button type="button" className={docLang === "en" ? "sheet active" : "sheet"} onClick={() => openLang("en")}>English</button>
+                <button type="button" className={docLang === "zh" ? "sheet active" : "sheet"} onClick={() => openLang("zh")}>中文</button>
+              </div>
+            </div>
+          </div>}
+        </>}
+        <div className="path-editor-actions">
+          <button className="button button-primary" disabled={busy} type="submit">{t("Save path")}</button>
+          {draft.id && <button className="button button-outline" disabled={busy} type="button" onClick={remove}>{t("Delete path")}</button>}
+        </div>
+      </form>}
+    </div>
+  </div>;
+}
+
+function Admin({ currentUserId, tab }) {
   const { lang, t } = useLang();
   const [query, setQuery] = useState("");
   const [accounts, setAccounts] = useState([]);
@@ -712,7 +1008,7 @@ function Admin({ currentUserId }) {
   const load = async (value = query) => {
     const data = await api(`/api/admin/users?q=${encodeURIComponent(value)}`);
     setAccounts(data.accounts);
-    setDrafts(Object.fromEntries(data.accounts.map((account) => [account.id, { membershipTier: account.membershipTier, role: account.role }])));
+    setDrafts(Object.fromEntries(data.accounts.map((account) => [account.id, { membershipTier: account.membershipTier, role: account.role, companyName: account.companyName || "", companyAbout: account.companyAbout || "" }])));
   };
   useEffect(() => {
     load("").catch((err) => setError(err.message));
@@ -768,7 +1064,8 @@ function Admin({ currentUserId }) {
     }
   };
   return <div className="page-wrap admin-page">
-    <div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{lang === "zh" ? <>管理<br /><em>账号。</em></> : <>Manage<br /><em>accounts.</em></>}</h1><p>{t("Create an account, change a membership, or delete an account. Your own account stays in place.")}</p></div>
+    <div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{lang === "zh" ? <>管理<br /><em>账号与课程。</em></> : <>Manage<br /><em>accounts and paths.</em></>}</h1><p>{t("Create an account, set the company shown in the directory, or change a membership. Add, edit, or delete a learning path and its lessons.")}</p></div>
+    {tab === "paths" ? <PathAdmin /> : <>
     {error && <p className="form-error">{t(error)}</p>}
     {message && <p className="price-note">{message}</p>}
     <form className="admin-create" onSubmit={createAccount}>
@@ -784,17 +1081,16 @@ function Admin({ currentUserId }) {
       <div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search by name or email")} /></div>
       <button className="button button-outline button-small" type="submit">{t("Search")}</button>
     </form>
-    <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>{t("Name")}</th><th>{t("Email")}</th><th>{t("Country")}</th><th>{t("Membership")}</th><th>{t("Role")}</th><th>{t("Joined")}</th><th></th></tr></thead><tbody>
+    <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>{t("Name")}</th><th>{t("Company")}</th><th>{t("What the company does")}</th><th>{t("Membership")}</th><th>{t("Role")}</th><th></th></tr></thead><tbody>
       {accounts.map((account) => {
         const draft = drafts[account.id] || account;
-        const changed = draft.membershipTier !== account.membershipTier || draft.role !== account.role;
+        const changed = draft.membershipTier !== account.membershipTier || draft.role !== account.role || draft.companyName !== (account.companyName || "") || draft.companyAbout !== (account.companyAbout || "");
         return <tr key={account.id}>
-          <td>{account.fullName}{account.id === currentUserId ? <small> · {t("You")}</small> : ""}</td>
-          <td>{account.email}</td>
-          <td>{t(account.country)}</td>
+          <td>{account.fullName}{account.id === currentUserId ? <small> · {t("You")}</small> : ""}<br /><small>{account.email}</small></td>
+          <td><input value={draft.companyName || ""} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, companyName: event.target.value } }))} /></td>
+          <td><textarea value={draft.companyAbout || ""} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, companyAbout: event.target.value } }))} /></td>
           <td><select value={draft.membershipTier} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, membershipTier: event.target.value } }))}>{Object.entries(TIER_LABEL).map(([tier, label]) => <option key={tier} value={tier}>{t(label)}</option>)}</select></td>
           <td><select value={draft.role} disabled={account.id === currentUserId} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, role: event.target.value } }))}><option value="member">{t("Member")}</option><option value="admin">{t("Admin")}</option></select></td>
-          <td>{formatDate(account.createdAt, lang)}</td>
           <td>
             <button className="text-button" disabled={!changed || savingId === account.id} onClick={() => save(account)}>{t("Save")}</button>
             <button className="text-button" disabled={account.id === currentUserId || savingId === account.id} onClick={() => remove(account)}>{t("Delete")}</button>
@@ -802,6 +1098,7 @@ function Admin({ currentUserId }) {
         </tr>;
       })}
     </tbody></table></div>
+    </>}
   </div>;
 }
 
@@ -825,18 +1122,25 @@ function CertificateModal({ certificate, onClose }) {
   return <div className="modal-backdrop" onClick={onClose}><div className="certificate-modal" onClick={(event) => event.stopPropagation()}>
     <button className="modal-close" onClick={onClose}><X /></button>
     <div className="certificate-paper"><div className="certificate-inner">
-      <img src="/cafen-logo.png" alt="CAFEN logo" />
-      <div className="cert-overline">CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</div>
-      <h2>{certificate.certType === "path" ? (lang === "zh" ? <>学习路径<em>证书</em></> : <>Learning Path <em>Certificate</em></>) : (lang === "zh" ? <>课程<em>证书</em></> : <>Lesson <em>Certificate</em></>)}</h2>
-      <p className="cert-presented">{t("This is to certify that")}</p>
-      <h3>{certificate.holderName}</h3>
-      <p>{certificate.certType === "path" ? t("has completed the learning path") : t("has completed the lesson")}</p>
-      <h4>{subject}</h4>
-      {certificate.certType === "lesson" && <p>{pick(certificate.pathTitle, certificate.pathTitleZh)}</p>}
+      <img className="cert-logo" src="/cafen-logo.png" alt="CAFEN logo" />
+      <div className="cert-copy">
+        <div className="cert-overline">CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</div>
+        <h2>{certificate.certType === "path" ? (lang === "zh" ? <>学习路径<em>证书</em></> : <>Learning Path <em>Certificate</em></>) : (lang === "zh" ? <>课程<em>证书</em></> : <>Lesson <em>Certificate</em></>)}</h2>
+        <p className="cert-presented">{t("This is to certify that")}</p>
+        <h3>{certificate.holderName}</h3>
+        <div className="cert-name-rule"></div>
+        <p>{certificate.certType === "path" ? t("has completed the learning path") : t("has completed the lesson")}</p>
+        <h4>{subject}</h4>
+        {certificate.certType === "lesson" && <p>{pick(certificate.pathTitle, certificate.pathTitleZh)}</p>}
+      </div>
       <div className="cert-bottom">
-        <div><b>{t(certificate.signatory)}</b><small>{formatDate(certificate.issuedAt, lang)}</small></div>
-        {certificate.qrDataUrl ? <img className="cert-qr" src={certificate.qrDataUrl} alt="QR code linking to certificate verification" /> : <div className="fake-qr"><QrCode size={42} /></div>}
-        <div><b>{certificate.number}</b><small>{certificate.status === "valid" ? t("Scan the code to verify") : t("Revoked")}</small></div>
+        <div className="cert-sign"><b>{t(certificate.signatory)}</b><small>{formatDate(certificate.issuedAt, lang)}</small></div>
+        {certificate.qrDataUrl ? <img className="cert-qr" src={certificate.qrDataUrl} alt="QR code linking to certificate verification" /> : <div className="cert-qr fake-qr"><QrCode size={42} /></div>}
+        <div className="cert-mark">
+          {(certificate.partners || []).length > 0 && <div className="cert-partner-row">{certificate.partners.map((partner) => <img className="cert-partner" key={partner.src} src={partner.src} alt={partner.name} />)}</div>}
+          <b>{certificate.number}</b>
+          <small>{certificate.status === "valid" ? t("Scan the code to verify") : t("Revoked")}</small>
+        </div>
       </div>
     </div></div>
     <p className="cert-modal-note">{heading} · {certificate.verifyUrl}</p>
