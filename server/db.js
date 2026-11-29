@@ -423,12 +423,14 @@ export function publicQuiz(quizJson) {
 
 export function gradeQuiz(quizJson, answers) {
   const quiz = JSON.parse(quizJson);
+  const missed = [];
   let correct = 0;
   for (const question of quiz) {
     if (Number(answers?.[question.id]) === question.answer) correct += 1;
+    else missed.push(question.id);
   }
-  const score = Math.round((correct / quiz.length) * 100);
-  return { score, passed: score >= 60, correct, total: quiz.length };
+  const score = quiz.length ? Math.round((correct / quiz.length) * 100) : 0;
+  return { score, passed: score >= 60, correct, total: quiz.length, missed };
 }
 
 export function pathProgress(userId, pathId) {

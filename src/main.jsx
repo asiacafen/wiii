@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LanguageProvider, LanguageSwitch, useLang } from "./i18n.jsx";
 import { createRoot } from "react-dom/client";
 import {
@@ -15,8 +15,65 @@ const ICONS = { sparkles: Sparkles, chart: ChartNoAxesCombined, target: Target, 
 const COUNTRIES = ["China", "Brunei", "Cambodia", "Indonesia", "Laos", "Malaysia", "Myanmar", "Philippines", "Singapore", "Thailand", "Vietnam", "Other"];
 const RANK = { free: 0, basic: 1, professional: 2, premium: 3 };
 const TIER_LABEL = { free: "Free account", basic: "Basic Member", professional: "Professional Member", premium: "Premium Member" };
-const initialCertificate = new URLSearchParams(window.location.search).get("certificate") || "";
-const initialPath = window.location.pathname.replace(/\/+$/, "") || "/";
+const CONTACT_EMAIL = "asiacafen@gmail.com";
+const PARTNERS = [
+  { name: "Guangdong Women Polytechnic", nameZh: "广东女子职业技术学院", src: "/partners/gdwp.png" },
+  { name: "APR Electronic Services", src: "/partners/apr.jpg" },
+  { name: "Lingnan Artisan Polytechnic", nameZh: "岭南工匠学院", src: "/partners/lingnan-seal.png" },
+  { name: "Branding Association of Malaysia", src: "/partners/bam.jpg" },
+  { name: "International Women's Federation of Commerce and Industry", src: "/partners/iwfci.png" },
+  { name: "Corporate Sustainability and Up Fashion Network" },
+  { name: "TAR UMT SME Centre", src: "/partners/sme-centre.png" },
+  { name: "New Era University College", nameZh: "新纪元大学学院", src: "/partners/new-era.jpg" },
+  { name: "E3 Network", src: "/partners/e3.jpg" }
+];
+const ROUTES = {
+  home: "/",
+  about: "/about",
+  community: "/community",
+  academy: "/academy",
+  heritage: "/heritage",
+  guidance: "/guidance",
+  dashboard: "/dashboard",
+  settings: "/settings",
+  auth: "/login",
+  verify: "/verify",
+  admin: "/admin",
+  contact: "/contact"
+};
+const FILTER_GROUPS = [
+  ["all", "All paths", null],
+  ["digital", "Digital", ["TECHNOLOGY", "INNOVATION"]],
+  ["business", "Business", ["BUSINESS", "LEADERSHIP"]],
+  ["trade", "Cross-border", ["GLOBAL TRADE"]]
+];
+
+function readLocation() {
+  const url = new URL(window.location.href);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const certificate = url.searchParams.get("certificate") || "";
+  const pathMatch = path.match(/^\/paths\/([^/]+)$/);
+  if (pathMatch) return { page: "path", pathId: decodeURIComponent(pathMatch[1]), certificate: "", search: "" };
+  if (path === "/verify" || (path === "/" && certificate)) return { page: "verify", pathId: null, certificate, search: "" };
+  const page = Object.keys(ROUTES).find((key) => ROUTES[key] === path);
+  const search = path === "/academy" ? (url.searchParams.get("q") || "") : "";
+  if (!page) return { page: "missing", pathId: null, certificate: "", search: "" };
+  return { page, pathId: null, certificate: "", search };
+}
+
+function locationHref(page, { pathId = null, certificate = "" } = {}) {
+  if (page === "path" && pathId) return `/paths/${encodeURIComponent(pathId)}`;
+  if (page === "verify") return certificate ? `/verify?certificate=${encodeURIComponent(certificate)}` : "/verify";
+  return ROUTES[page] || "/";
+}
+
+function resumePath(paths) {
+  return paths.find((item) => item.nextLesson && item.completedCount > 0 && item.completedCount < item.lessonCount)
+    || paths.find((item) => item.nextLesson)
+    || null;
+}
+
+const initialLocation = readLocation();
 
 function decorate(path) {
   const icon = typeof path.icon === "string" ? (ICONS[path.icon] || Sparkles) : (path.icon || Sparkles);
@@ -30,27 +87,25 @@ function hours(duration, lang) {
   const tail = (duration || "").split("·")[1]?.trim() || "";
   return lang === "zh" ? tail.replace(/hours?/g, "小时") : tail;
 }
-function money(cents, currency = "USD") {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format((cents || 0) / 100);
-}
-
 function App() {
-  const { t } = useLang();
-  const [page, setPage] = useState(initialCertificate ? "verify" : initialPath === "/admin" ? "admin" : "home");
+  const { lang, t } = useLang();
+  const [page, setPage] = useState(initialLocation.page);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [tight, setTight] = useState(false);
+  const navMode = useRef("full");
+  const menuRef = useRef(null);
+  const barRef = useRef(null);
   const [paths, setPaths] = useState([]);
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [version, setVersion] = useState(0);
-  const [search, setSearch] = useState("");
-  const [activePathId, setActivePathId] = useState(null);
+  const [search, setSearch] = useState(initialLocation.search || "");
+  const [activePathId, setActivePathId] = useState(initialLocation.pathId);
   const [certificate, setCertificate] = useState(null);
-  const [checkout, setCheckout] = useState(null);
-  const [checkoutError, setCheckoutError] = useState("");
-  const [checkoutBusy, setCheckoutBusy] = useState(false);
-  const [pendingPlan, setPendingPlan] = useState(null);
-  const [verifySeed, setVerifySeed] = useState(initialCertificate);
+  const [contactNote, setContactNote] = useState("");
+  const [verifySeed, setVerifySeed] = useState(initialLocation.certificate);
   const [adminTab, setAdminTab] = useState("accounts");
 
   const refresh = async () => {
@@ -66,84 +121,103 @@ function App() {
   }, []);
 
   useEffect(() => {
+    const titles = {
+      about: "About CAFEN",
+      community: "Community",
+      academy: "Academy",
+      heritage: "Heritage",
+      guidance: "Guidance",
+      dashboard: "Your learning paths",
+      settings: "Settings",
+      auth: "Log in",
+      verify: "Verify certificate",
+      admin: "Admin",
+      contact: "Contact",
+      missing: "Page not found"
+    };
+    if (page === "path") {
+      const current = paths.find((item) => item.id === activePathId);
+      const name = current ? (lang === "zh" && current.titleZh ? current.titleZh : current.title) : t("Academy");
+      document.title = `${name} · CAFEN`;
+      return;
+    }
+    const key = titles[page];
+    document.title = key ? `${t(key)} · CAFEN` : (lang === "zh" ? "CAFEN | 赋能女性，联结市场" : "CAFEN | Empowering Women Beyond Borders");
+  }, [page, lang, activePathId, paths, t]);
+
+  useEffect(() => {
     const onPop = () => {
-      const path = window.location.pathname.replace(/\/+$/, "") || "/";
-      setPage(path === "/admin" ? "admin" : new URLSearchParams(window.location.search).get("certificate") ? "verify" : "home");
+      const next = readLocation();
+      setPage(next.page);
+      setActivePathId(next.pathId);
+      setVerifySeed(next.certificate);
+      setSearch(next.search || "");
+      setMobileOpen(false);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
-    if (!user && (page === "dashboard" || page === "admin" || page === "settings")) setPage("auth");
+    if (!ready || user) return;
+    if (page !== "dashboard" && page !== "admin" && page !== "settings") return;
+    setPage("auth");
+    const href = locationHref("auth");
+    if (`${window.location.pathname}${window.location.search}` !== href) window.history.replaceState({}, "", href);
   }, [ready, user, page]);
 
-  const filteredPaths = useMemo(() => paths.filter((path) => (
-    `${path.title} ${path.titleZh} ${path.category}`.toLowerCase().includes(search.toLowerCase())
-  )), [paths, search]);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (event) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    const onPointer = (event) => {
+      if (menuRef.current && !menuRef.current.contains(event.target)) setMobileOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [mobileOpen]);
 
-  const go = (next) => {
-    if (next !== "auth") setPendingPlan(null);
+  const go = (next, extra = {}) => {
+    const pathId = next === "path" ? (extra.pathId || activePathId) : null;
+    const certificate = next === "verify" ? (extra.certificate ?? "") : "";
+    if (next === "path" && pathId) setActivePathId(pathId);
+    if (next === "verify") setVerifySeed(certificate);
+    if (next === "academy") setSearch("");
+    setContactNote(next === "contact" ? (extra.note || "") : "");
     setPage(next);
     setMobileOpen(false);
-    const url = new URL(window.location.href);
-    if (next !== "verify") url.searchParams.delete("certificate");
-    const search = url.searchParams.toString();
-    window.history.pushState({}, "", `${next === "admin" ? "/admin" : "/"}${search ? `?${search}` : ""}`);
+    const href = locationHref(next, { pathId, certificate });
+    if (`${window.location.pathname}${window.location.search}` !== href) window.history.pushState({}, "", href);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const setAcademySearch = (value) => {
+    setSearch(value);
+    const href = value ? `/academy?q=${encodeURIComponent(value)}` : "/academy";
+    if (`${window.location.pathname}${window.location.search}` !== href) window.history.replaceState({}, "", href);
+  };
+
   const openPath = (path) => {
-    setActivePathId(path.id);
-    go("path");
+    go("path", { pathId: path.id });
   };
 
   const askAuth = () => {
     go("auth");
   };
 
-  const startCheckout = async (planCode, pathId = null) => {
-    setCheckoutError("");
-    if (!user) {
-      setPendingPlan({ planCode, pathId });
-      askAuth("login");
-      return;
-    }
-    const data = await api("/api/checkout", { method: "POST", body: { planCode, pathId } });
-    setCheckout(data.payment);
-  };
-
   const afterAuth = async () => {
     const nextUser = await refresh();
-    if (pendingPlan) {
-      const data = await api("/api/checkout", { method: "POST", body: pendingPlan });
-      setPendingPlan(null);
-      setCheckout(data.payment);
-      go("membership");
-      return nextUser;
-    }
     if (window.location.pathname.replace(/\/+$/, "") === "/admin") {
       setPage("admin");
       return nextUser;
     }
     go("dashboard");
     return nextUser;
-  };
-
-  const confirmPayment = async () => {
-    setCheckoutBusy(true);
-    setCheckoutError("");
-    try {
-      const data = await api(`/api/checkout/${checkout.id}/confirm`, { method: "POST", body: {} });
-      setUser(data.user);
-      setCheckout(null);
-      await refresh();
-    } catch (error) {
-      setCheckoutError(error.message);
-    } finally {
-      setCheckoutBusy(false);
-    }
   };
 
   const openCertificate = async (target) => {
@@ -161,6 +235,63 @@ function App() {
     go("home");
   };
 
+  const resume = user ? resumePath(paths) : null;
+  const started = Boolean(resume && resume.completedCount > 0);
+  const primaryLabel = t(started ? "Continue learning" : "Start learning");
+  const primaryAction = () => (started ? openPath(resume) : go("academy"));
+
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const row = bar?.querySelector(".topbar-row");
+    if (!bar || !row) return;
+    let frame = 0;
+    const measure = () => {
+      const style = getComputedStyle(bar);
+      const available = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const needed = () => {
+        row.style.width = "max-content";
+        row.style.minWidth = "0px";
+        const width = row.scrollWidth;
+        row.style.width = "";
+        row.style.minWidth = "";
+        return width;
+      };
+      bar.classList.remove("topbar-compact", "topbar-tight");
+      let mode = "full";
+      const fullSlack = navMode.current === "full" ? 1 : 8;
+      if (needed() > available - fullSlack) {
+        bar.classList.add("topbar-tight");
+        mode = "tight";
+        const tightSlack = navMode.current === "compact" ? 8 : 1;
+        if (needed() > available - tightSlack) {
+          bar.classList.add("topbar-compact");
+          mode = "compact";
+        }
+      }
+      navMode.current = mode;
+      setTight((prev) => (prev === (mode !== "full") ? prev : mode !== "full"));
+      setCompact((prev) => (prev === (mode === "compact") ? prev : mode === "compact"));
+      if (mode !== "compact") setMobileOpen(false);
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(bar);
+    window.addEventListener("resize", schedule);
+    window.visualViewport?.addEventListener("resize", schedule);
+    document.fonts?.addEventListener?.("loadingdone", schedule);
+    measure();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", schedule);
+      window.visualViewport?.removeEventListener("resize", schedule);
+      document.fonts?.removeEventListener?.("loadingdone", schedule);
+    };
+  }, [lang, user, primaryLabel, page, adminTab]);
+
   const navClass = (id) => {
     const active = {
       home: page === "home",
@@ -175,7 +306,8 @@ function App() {
 
   return (
     <div className="app-shell">
-      <header className="topbar">
+      <header className={`topbar${tight ? " topbar-tight" : ""}${compact ? " topbar-compact" : ""}`} ref={barRef}>
+        <div className="topbar-row">
         <div className="top-left">
           <button className="brand" onClick={() => go("home")} aria-label="CAFEN home">
             <img src="/cafen-logo.png" alt="CAFEN logo" />
@@ -196,10 +328,13 @@ function App() {
           </nav>
         </div>
         <div className="top-right">
-          <button className="button button-primary button-small" onClick={() => go("membership")}>{user ? t("Membership") : t("Become a member")} <ArrowUpRight size={15} /></button>
-          {user ? <button className={page === "dashboard" ? "nav-link active" : "nav-link"} onClick={() => go("dashboard")}>{user.fullName.split(" ")[0]}</button> : <button className={page === "auth" ? "nav-link active" : "nav-link"} onClick={() => askAuth("login")}>{t("Log in")}</button>}
-          <div className="menu-wrap">
-            <button className="menu-button" onClick={() => setMobileOpen(!mobileOpen)} aria-label={t("Menu")}>{mobileOpen ? <X /> : <Menu />}</button>
+          <LanguageSwitch />
+          <button className="button button-primary button-small" onClick={primaryAction}>{primaryLabel} <ArrowUpRight size={15} /></button>
+          {user ? <button className={`nav-link account-name${page === "dashboard" ? " active" : ""}`} onClick={() => go("dashboard")}>{user.fullName}</button> : <button className={page === "auth" ? "nav-link active" : "nav-link"} onClick={() => askAuth("login")}>{t("Log in")}</button>}
+          {user && <button className={page === "settings" ? "nav-link active" : "nav-link"} onClick={() => go("settings")}>{t("Settings")}</button>}
+          {user && <button className="nav-link" onClick={logout}>{t("Log out")}</button>}
+          <div className="menu-wrap" ref={menuRef}>
+            <button className="menu-button" onClick={() => setMobileOpen(!mobileOpen)} aria-label={t("Menu")} aria-expanded={mobileOpen}>{mobileOpen ? <X /> : <Menu />}</button>
             {mobileOpen && <div className="more-menu">
               <div className="menu-pages">
                 {page === "admin" && user?.role === "admin" ? <>
@@ -215,43 +350,43 @@ function App() {
                 </>}
               </div>
               <div className="menu-account">
-                <button onClick={() => go("membership")}>{user ? t("Membership") : t("Become a member")}</button>
-                {user ? <button className={page === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}>{user.fullName.split(" ")[0]}</button> : <button className={page === "auth" ? "active" : ""} onClick={() => askAuth("login")}>{t("Log in")}</button>}
+                <button onClick={primaryAction}>{primaryLabel}</button>
+                {user ? <button className={page === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}>{user.fullName}</button> : <button className={page === "auth" ? "active" : ""} onClick={() => askAuth("login")}>{t("Log in")}</button>}
               </div>
-              <LanguageSwitch />
               {user && <button className={page === "settings" ? "active" : ""} onClick={() => go("settings")}>{t("Settings")}</button>}
               {user && <button onClick={logout}>{t("Log out")}</button>}
             </div>}
           </div>
+        </div>
         </div>
       </header>
 
       <main>
         {loadError && <p className="price-note" style={{ padding: "24px 9% 0" }}>{t(loadError)} {t("Run npm run dev in the project folder, then refresh.")}</p>}
         {!ready && <p className="loading-note">{t("Opening CAFEN…")}</p>}
-        {page === "home" && <Home go={go} openPath={openPath} paths={paths} />}
-        {page === "academy" && <Academy search={search} setSearch={setSearch} paths={filteredPaths} openPath={openPath} go={go} />}
-        {page === "path" && <PathPage pathId={activePathId} version={version} go={go} onChange={refresh} onCheckout={startCheckout} onCertificate={openCertificate} />}
-        {page === "dashboard" && user && <Dashboard user={user} paths={paths} openPath={openPath} onCertificate={openCertificate} />}
-        {page === "settings" && user && <Settings user={user} onSaved={setUser} />}
-        {page === "about" && <About />}
-        {page === "heritage" && <Heritage go={go} />}
-        {page === "guidance" && <Guidance />}
-        {page === "community" && <Community user={user} askAuth={askAuth} />}
-        {page === "membership" && <Membership user={user} />}
-        {page === "verify" && <Verify seed={verifySeed} />}
-        {page === "auth" && <Auth onSuccess={afterAuth} />}
-        {page === "admin" && user?.role === "admin" && <Admin currentUserId={user.id} tab={adminTab} />}
-        {page === "admin" && user && user.role !== "admin" && <div className="page-wrap"><div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{t("This account cannot manage accounts.")}</h1></div></div>}
+        {ready && page === "home" && <Home go={go} openPath={openPath} paths={paths} user={user} />}
+        {ready && page === "missing" && <Missing go={go} />}
+        {ready && page === "academy" && <Academy search={search} setSearch={setAcademySearch} paths={paths} openPath={openPath} go={go} signedIn={Boolean(user)} />}
+        {ready && page === "path" && <PathPage pathId={activePathId} version={version} go={go} onChange={refresh} onCertificate={openCertificate} />}
+        {ready && page === "dashboard" && user && <Dashboard user={user} paths={paths} openPath={openPath} onCertificate={openCertificate} />}
+        {ready && page === "settings" && user && <Settings user={user} onSaved={setUser} />}
+        {ready && page === "about" && <About />}
+        {ready && page === "heritage" && <Heritage go={go} />}
+        {ready && page === "guidance" && <Guidance go={go} />}
+        {ready && page === "contact" && <Contact noteSeed={contactNote} />}
+        {ready && page === "community" && <Community user={user} go={go} />}
+        {ready && page === "verify" && <Verify seed={verifySeed} />}
+        {ready && page === "auth" && <Auth onSuccess={afterAuth} go={go} />}
+        {ready && page === "admin" && user?.role === "admin" && <Admin currentUserId={user.id} tab={adminTab} />}
+        {ready && page === "admin" && user && user.role !== "admin" && <div className="page-wrap"><div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{t("This account cannot manage accounts.")}</h1></div></div>}
       </main>
-      <Footer go={(next) => { if (next === "verify") setVerifySeed(""); go(next); }} />
+      <Footer go={go} />
       {certificate && <CertificateModal certificate={certificate} onClose={() => setCertificate(null)} />}
-      {checkout && <CheckoutModal payment={checkout} busy={checkoutBusy} error={checkoutError} onClose={() => setCheckout(null)} onConfirm={confirmPayment} />}
     </div>
   );
 }
 
-function Home({ go, openPath, paths }) {
+function Home({ go, openPath, paths, user }) {
   const { lang, t } = useLang();
   const pillars = [
     [BookOpen, "Learning", "Lessons, notes and an assessment on each path.", () => go("academy")],
@@ -265,7 +400,7 @@ function Home({ go, openPath, paths }) {
         <h1>{lang === "zh" ? <>赋能女性。<br /><em>联结市场。</em><br />共创未来。</> : <>Empowering women.<br /><em>Connecting markets.</em><br />Building the future.</>}</h1>
         <p className="hero-desc">{t("Empowering women drives lasting economic growth and innovation. We connect women across China and ASEAN with industry ready skills, verifiable credentials, and international business opportunities.")}</p>
         <div className="hero-buttons">
-          <button className="button button-primary" onClick={() => go("academy")}>{t("Explore learning paths")} <ArrowRight size={17} /></button>
+          <button className="button button-primary" onClick={() => go("academy")}>{t("Start learning")} <ArrowRight size={17} /></button>
           <button className="button button-outline" onClick={() => go("about")}>{t("Discover our vision")}</button>
         </div>
         <div className="hero-proof"><div className="proof-avatars"><span>中</span><span>马</span><span>东</span></div><span>{t("Learn locally. Connect globally.")}</span></div>
@@ -288,8 +423,8 @@ function Home({ go, openPath, paths }) {
     </section>
     <section className="mission-band">
       <div className="mission-mark"><Globe2 size={30} /></div>
-      <div><div className="section-kicker light">{t("OUR SHARED MISSION")}</div><h2>{t("At CAFEN, we turn bold ambition into unstoppable capability.")}</h2><p>{t("By connecting women across China and ASEAN with AI driven business skills, vocational training, and a sisterhood of driven leaders, we help every woman claim her voice, her career, and her financial freedom.")}</p></div>
-      <button className="button button-light" onClick={() => go("community")}>{t("Join our network")} <ArrowRight size={16} /></button>
+      <div><div className="section-kicker light">{t("THE NEXT STEP")}</div><h2>{t("Join the next introduction")}</h2><p>{t("Tell CAFEN the buyer, supplier, or partner you want to meet. We open a seat when the next gathering is set.")}</p></div>
+      <button className="button button-light" onClick={() => go("contact")}>{t("Join our network")} <ArrowRight size={16} /></button>
     </section>
     <section className="section">
       <div className="section-kicker">{t("THE PLATFORM")}</div>
@@ -302,7 +437,7 @@ function Home({ go, openPath, paths }) {
     </section>
     <section className="section paths-section">
       <div className="section-heading"><div><div className="section-kicker">{t("THE CAFEN ACADEMY")}</div><h2>{lang === "zh" ? <>推动事业向前的<br /><em>知识。</em></> : <>Knowledge that moves<br /><em>business forward.</em></>}</h2></div><button className="inline-link" onClick={() => go("academy")}>{t("View all learning paths")} <ArrowRight size={16} /></button></div>
-      <div className="path-grid">{paths.slice(0, 3).map((path) => <PathCard key={path.id} path={path} progress={path.completedCount} onClick={() => openPath(path)} />)}</div>
+      <div className="path-grid">{paths.slice(0, 3).map((path) => <PathCard key={path.id} path={path} progress={path.completedCount} signedIn={Boolean(user)} onClick={() => openPath(path)} />)}</div>
     </section>
     <section className="section how-section">
       <div className="section-kicker">{t("YOUR JOURNEY")}</div><h2>{lang === "zh" ? <>带着目标学习。<br /><em>每一步都在成长。</em></> : <>Learn with purpose.<br /><em>Grow with every step.</em></>}</h2>
@@ -324,40 +459,81 @@ function Heritage({ go }) {
   return <div className="page-wrap">
     <div className="page-hero"><div className="section-kicker">{t("INTANGIBLE CULTURAL HERITAGE")}</div><h1>{lang === "zh" ? <>非物质文化遗产</> : <>Intangible cultural <em>heritage.</em></>}</h1></div>
     {error && <p className="form-error">{t(error)}</p>}
-    {loaded && !error && items.length === 0 && <p className="loading-note">{t("Nothing here yet.")}</p>}
+    {loaded && !error && items.length === 0 && <div className="access-note"><p>{t("These crafts are published by an administrator. Contact CAFEN to ask about one.")}</p><button type="button" className="button button-outline" onClick={() => go("contact")}>{t("Contact CAFEN")} <ArrowRight size={16} /></button></div>}
     <div className="craft-grid">{items.map((item) => <article className="craft-card" key={item.id}>
       {(item.media || []).length > 0 && <div className="craft-media">{item.media.map((file) => file.kind === "video" ? <video key={file.url} src={file.url} controls playsInline /> : <img key={file.url} src={file.url} alt="" />)}</div>}
-      <h3>{pick(item.title, item.titleZh)}</h3><p>{pick(item.body, item.bodyZh)}</p><button className="inline-link" onClick={() => go("community")}>{t("See upcoming sessions")} <ArrowUpRight size={16} /></button>
+      <h3>{pick(item.title, item.titleZh)}</h3><p>{pick(item.body, item.bodyZh)}</p>
     </article>)}</div>
   </div>;
 }
 
-function PathCard({ path, onClick, progress = 0 }) {
+function PathCard({ path, onClick, progress = 0, signedIn = false }) {
   const { lang, t, pick } = useLang();
   const Icon = path.icon;
   const total = path.lessonCount || 0;
-  return <article className="path-card">
+  const open = () => onClick();
+  return <article className="path-card" role="link" tabIndex={0} onClick={open} onKeyDown={(event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      open();
+    }
+  }}>
     <div className="card-top"><span className={`path-icon ${path.color}`}><Icon size={20} /></span><span className="card-number">{path.number}</span></div>
     <div className="card-category">{t(path.category)} <span>·</span> {t(path.level)}</div>
     <h3>{pick(path.title, path.titleZh)}</h3>
     <p>{pick(path.description, path.descriptionZh)}</p>
     <div className="card-meta"><span><BookOpen size={14} /> {total} {t("lessons")}</span><span><Clock3 size={14} /> {hours(path.duration, lang)}</span></div>
-    <div className="card-progress"><div><span>{t("YOUR PROGRESS")}</span><b>{progress}/{total}</b></div><div className="progress-track"><i style={{ width: `${total ? (progress / total) * 100 : 0}%` }}></i></div></div>
-    <button className="card-link" onClick={onClick}>{t("Explore path")} <ArrowRight size={16} /></button>
+    {signedIn ? <div className="card-progress"><div><span>{t("YOUR PROGRESS")}</span><b>{progress}/{total}</b></div><div className="progress-track"><i style={{ width: `${total ? (progress / total) * 100 : 0}%` }}></i></div></div> : <p className="card-signin">{t("Progress is saved after you log in.")}</p>}
+    <span className="card-link">{t("Explore path")} <ArrowRight size={16} /></span>
   </article>;
 }
 
-function Academy({ search, setSearch, paths, openPath, go }) {
+function Missing({ go }) {
   const { lang, t } = useLang();
+  return <div className="page-wrap"><div className="page-hero">
+    <div className="section-kicker">{t("Page not found")}</div>
+    <h1>{lang === "zh" ? <>没有<br /><em>这一页。</em></> : <>This page<br /><em>does not exist.</em></>}</h1>
+    <p>{t("The address is still here. Go home, or open the academy.")}</p>
+    <div className="hero-buttons">
+      <button className="button button-primary" type="button" onClick={() => go("home")}>{t("Home")}</button>
+      <button className="button button-outline" type="button" onClick={() => go("academy")}>{t("Academy")}</button>
+    </div>
+  </div></div>;
+}
+
+function Academy({ search, setSearch, paths, openPath, go, signedIn }) {
+  const { lang, t } = useLang();
+  const [group, setGroup] = useState("all");
+  const categories = FILTER_GROUPS.find((item) => item[0] === group)?.[2];
+  const visible = paths.filter((path) => {
+    const text = `${path.title} ${path.titleZh || ""} ${path.description || ""} ${path.descriptionZh || ""} ${path.category}`.toLowerCase();
+    const matchesSearch = text.includes(search.toLowerCase());
+    const matchesGroup = !categories || categories.includes(path.category);
+    return matchesSearch && matchesGroup;
+  });
+  const clear = () => {
+    setSearch("");
+    setGroup("all");
+  };
   return <div className="page-wrap">
     <div className="page-hero"><div className="section-kicker">{t("LEARN WITH CAFEN")}</div><h1>{lang === "zh" ? <>把远大的愿望变成<br /><em>切实的能力。</em></> : <>Turn bold ambition into<br /><em>unstoppable capability.</em></>}</h1><p>{t("Explore structured learning paths designed to bridge practical industry skills, digital innovation, and timeless cultural craft. Complete guided lessons, earn verifiable credentials, and track every milestone directly on your member account.")}</p></div>
-    <div className="academy-toolbar"><div className="search-box"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search learning paths...")} /></div><span>{paths.length} {t("learning paths")}</span></div>
-    <div className="path-grid academy-grid">{paths.map((path) => <PathCard key={path.id} path={path} progress={path.completedCount} onClick={() => openPath(path)} />)}</div>
+    <div className="academy-toolbar">
+      <label className="search-box">
+        <span className="visually-hidden">{t("Search learning paths...")}</span>
+        <Search size={17} aria-hidden="true" />
+        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Search learning paths...")} />
+      </label>
+      <span>{visible.length} {t("learning paths")}</span>
+    </div>
+    <div className="filter-row" role="group" aria-label={t("All paths")}>
+      {FILTER_GROUPS.map(([id, label]) => <button type="button" key={id} className={group === id ? "active" : ""} aria-pressed={group === id} onClick={() => setGroup(id)}>{t(label)}</button>)}
+    </div>
+    {visible.length === 0 ? <div className="empty-search"><p>{t("No matching paths.")}</p><button type="button" className="button button-outline" onClick={clear}>{t("Clear search")}</button></div> : <div className="path-grid academy-grid">{visible.map((path) => <PathCard key={path.id} path={path} progress={path.completedCount} signedIn={signedIn} onClick={() => openPath(path)} />)}</div>}
     <div className="resource-panel"><div><div className="section-kicker">{t("Guidance")}</div><h2>{lang === "zh" ? <>课程之外的<br /><em>实用指南。</em></> : <>Guides for the work<br /><em>around the lessons.</em></>}</h2></div><button className="button button-primary" onClick={() => go("guidance")}>{t("Open the guidance library")} <ArrowRight size={16} /></button></div>
   </div>;
 }
 
-function PathPage({ pathId, version, go, onChange, onCheckout, onCertificate }) {
+function PathPage({ pathId, version, go, onChange, onCertificate }) {
   const { lang, t, pick } = useLang();
   const [path, setPath] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -440,17 +616,17 @@ function PathPage({ pathId, version, go, onChange, onCheckout, onCertificate }) 
         </div>
       </aside>
       <div className="path-reader-column">
-        {active && <LessonReader key={active.id} lesson={active} path={path} burst={burstId === active.id} onComplete={(answers) => completeLesson(active, answers)} onCertificate={onCertificate} onNext={nextLesson ? () => setActiveId(nextLesson.id) : null} />}
+        {active && <LessonReader key={active.id} lesson={active} path={path} burst={burstId === active.id} go={go} onComplete={(answers) => completeLesson(active, answers)} onCertificate={onCertificate} onNext={nextLesson ? () => setActiveId(nextLesson.id) : null} />}
       </div>
       <aside className="certificate-side">
         <div className="certificate-mini"><div className="cert-mini-seal"><Award size={25} /></div><small>{path.certificate ? t("LEARNING PATH CERTIFICATE") : t("CAFEN ACADEMY")}</small><h3>{lang === "zh" ? (path.certificate ? <>证书<br /><em>已签发</em></> : <>结业<br /><em>证书</em></>) : (path.certificate ? <>Certificate<br /><em>issued</em></> : <>Certificate of<br /><em>Completion</em></>)}</h3><div className="cert-rule"></div><p>{path.certificate ? path.certificate.number : t("One active path certificate. Asking again returns the same number.")}</p></div>
         <h3>{path.canCertify ? t("Earn your path certificate") : t("Certificate access")}</h3>
-        <p>{path.canCertify ? t("Finish every lesson, including the assessment. The certificate records your name, this path, the date and a unique number.") : t("Premium membership, or buying this path, includes its lesson and path certificates.")}</p>
+        <p>{path.canCertify ? t("Finish every lesson, including the assessment. The certificate records your name, this path, the date and a unique number.") : t("Certificates for this path are opened by CAFEN. Contact us and we will arrange it.")}</p>
         {actionError && <p className="form-error">{t(actionError)}</p>}
         <div className="stack-buttons">
-          {!path.access && <button className="button button-primary full" onClick={() => onCheckout("path", path.id).catch((err) => setActionError(err.message))}>{t("Buy this path")} <ArrowRight size={16} /></button>}
-          {!path.canCertify && <p className="price-note">{t("Membership is set by an administrator.")}</p>}
-          {path.access && !path.canCertify && <button className="button button-outline full" onClick={() => onCheckout("path", path.id).catch((err) => setActionError(err.message))}>{t("Add certificates for this path")}</button>}
+          {!path.access && <button className="button button-primary full" type="button" onClick={() => go("contact", { note: t("Please open this path for me: {title}", { title: pick(path.title, path.titleZh) }) })}>{t("Ask CAFEN to open this path")} <ArrowRight size={16} /></button>}
+          {path.access && !path.canCertify && <AccessNote go={go} />}
+          {path.access && !path.canCertify && <button className="button button-outline full" type="button" onClick={() => go("contact", { note: t("Please turn on certificates for this path: {title}", { title: pick(path.title, path.titleZh) }) })}>{t("Ask CAFEN about certificates")}</button>}
           {path.access && <button className="button button-primary full" disabled={!done || !path.canCertify} onClick={issue}>{path.certificate ? t("View certificate") : done ? t("Generate certificate") : t("Complete all lessons first")} <ArrowRight size={16} /></button>}
         </div>
       </aside>
@@ -464,7 +640,15 @@ function LessonBody({ value }) {
   return <div className="lesson-body" dangerouslySetInnerHTML={{ __html: sanitizeLessonHtml(value) }} />;
 }
 
-function LessonReader({ lesson, path, burst, onComplete, onCertificate, onNext }) {
+function AccessNote({ go, note }) {
+  const { t } = useLang();
+  return <div className="access-note">
+    <p>{note || t("An administrator opens each account and turns on the paths it includes. Write to CAFEN and we will set this up.")}</p>
+    <button type="button" className="button button-outline" onClick={() => go("contact")}>{t("Contact CAFEN")} <ArrowRight size={16} /></button>
+  </div>;
+}
+
+function LessonReader({ lesson, path, burst, go, onComplete, onCertificate, onNext }) {
   const { t, pick } = useLang();
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
@@ -489,19 +673,23 @@ function LessonReader({ lesson, path, burst, onComplete, onCertificate, onNext }
     {burst && <div className="part-complete" role="status"><CheckCircle2 size={18} /> {t("Part complete")}</div>}
     <div className="section-kicker">{t(path.category)} · {t("LESSON")} {lesson.index + 1}</div>
     <h2>{pick(lesson.title, lesson.titleZh)}</h2>
-    {locked ? <p className="price-note">{t("Membership is set by an administrator.")}</p> : <>
+    {locked ? <AccessNote go={go} /> : <>
       <LessonBody value={pick(lesson.body, lesson.bodyZh)} />
       {(lesson.media || []).filter((item) => !String(pick(lesson.body, lesson.bodyZh) || "").includes(item.url)).map((item) => <div className="lesson-media" key={item.url}>{item.kind === "video"
         ? <video src={item.url} controls playsInline />
         : <img src={item.url} alt={item.name || ""} />}</div>)}
       {lesson.quiz && <div style={{ marginTop: 18 }}>
-        {lesson.quiz.map((question) => <fieldset key={question.id} style={{ border: 0, padding: 0, margin: "0 0 14px" }}>
-          <legend style={{ fontSize: 13, color: "#102544", marginBottom: 8 }}>{pick(question.prompt, question.promptZh)}</legend>
-          {(pick(question.choices, question.choicesZh) || []).map((choice, index) => <button type="button" key={`${question.id}-${index}`} className={answers[question.id] === index ? "quiz-option selected" : "quiz-option"} onClick={() => setAnswers((current) => ({ ...current, [question.id]: index }))}>{choice}</button>)}
-        </fieldset>)}
+        {lesson.quiz.map((question) => {
+          const missed = Boolean(result && !result.passed && (result.missed || []).includes(question.id));
+          return <fieldset key={question.id} className={missed ? "quiz-question missed" : "quiz-question"}>
+            <legend>{pick(question.prompt, question.promptZh)}</legend>
+            {(pick(question.choices, question.choicesZh) || []).map((choice, index) => <button type="button" key={`${question.id}-${index}`} className={answers[question.id] === index ? "quiz-option selected" : "quiz-option"} onClick={() => setAnswers((current) => ({ ...current, [question.id]: index }))}>{choice}</button>)}
+            {missed && <p className="form-error">{t("This answer is not right.")}</p>}
+          </fieldset>;
+        })}
       </div>}
     </>}
-    {result && !result.passed && <p className="form-error">{t("Score failed", { score: result.score, correct: result.correct, total: result.total })}</p>}
+    {result && !result.passed && <p className="form-error">{t("Score failed", { score: result.score, correct: result.correct, total: result.total })} {t("Change your answers and submit again.")}</p>}
     {error && <p className="form-error">{t(error)}</p>}
     {!locked && <div className="lesson-actions">
       {!lesson.completed && <button className="button button-primary" disabled={busy} onClick={submit}>{lesson.kind === "assessment" ? t("Submit assessment") : t("Mark lesson as complete")} <Check size={16} /></button>}
@@ -524,7 +712,7 @@ function Dashboard({ user, paths, openPath, onCertificate }) {
   const active = certificates.filter((item) => item.status === "valid").length;
   return <div className="page-wrap dashboard-wrap">
     <div className="dashboard-welcome">
-      <div><div className="section-kicker">{t("MEMBER SPACE")}</div><h1>{lang === "zh" ? <>欢迎回来，<br /><em>{user.fullName.split(" ")[0]}。</em></> : <>Welcome back,<br /><em>{user.fullName.split(" ")[0]}.</em></>}</h1><p>{t(TIER_LABEL[user.membershipTier])}. {t("Your lessons and certificates are stored on this account.")}</p></div>
+      <div><div className="section-kicker">{t("MEMBER SPACE")}</div><h1>{lang === "zh" ? <>欢迎回来，<br /><em>{user.fullName}。</em></> : <>Welcome back,<br /><em>{user.fullName}.</em></>}</h1><p>{t(TIER_LABEL[user.membershipTier])}. {t("Your lessons and certificates are stored on this account.")}</p></div>
       <div className="member-chip"><span className="member-avatar">{user.fullName.split(" ").map((part) => part[0]).join("").slice(0, 2)}</span><div><b>{user.fullName}</b><small>{t(user.country)} · {t(TIER_LABEL[user.membershipTier])}</small></div></div>
     </div>
     <div className="stats-row">
@@ -535,7 +723,7 @@ function Dashboard({ user, paths, openPath, onCertificate }) {
     <div className="dashboard-columns">
       <section className="dashboard-panel">
         <div className="panel-heading"><div><div className="section-kicker">{t("CONTINUE LEARNING")}</div><h2>{t("Your learning paths")}</h2></div></div>
-        <div className="dashboard-paths">{paths.map((path) => <div className="dashboard-path" key={path.id}><span className={`path-icon ${path.color}`}><path.icon size={18} /></span><div className="dash-path-copy"><b>{pick(path.title, path.titleZh)}</b><small>{path.completedCount} {t("of")} {path.lessonCount} {t("lessons")} · {path.access ? t("open") : t("locked")}</small><div className="progress-track"><i style={{ width: `${path.lessonCount ? (path.completedCount / path.lessonCount) * 100 : 0}%` }} /></div></div><button className="icon-button" onClick={() => openPath(path)} aria-label={t("Explore path")}><ArrowUpRight size={17} /></button></div>)}</div>
+        <div className="dashboard-paths">{paths.map((path) => <button type="button" className="dashboard-path" key={path.id} onClick={() => openPath(path)}><span className={`path-icon ${path.color}`}><path.icon size={18} /></span><span className="dash-path-copy"><b>{pick(path.title, path.titleZh)}</b><small>{path.completedCount} {t("of")} {path.lessonCount} {t("lessons")} · {path.access ? t("open") : t("locked")}</small><span className="progress-track"><i style={{ width: `${path.lessonCount ? (path.completedCount / path.lessonCount) * 100 : 0}%` }}></i></span></span><span className="icon-button" aria-hidden="true"><ArrowUpRight size={17} /></span></button>)}</div>
       </section>
       <aside className="dashboard-panel achievement-panel">
         <div className="section-kicker">{t("YOUR CERTIFICATES")}</div>
@@ -548,13 +736,14 @@ function Dashboard({ user, paths, openPath, onCertificate }) {
 }
 
 function About() {
-  const { lang, t } = useLang();
+  const { lang, t, pick } = useLang();
   return <div className="page-wrap"><div className="page-hero"><div className="section-kicker">{t("ABOUT CAFEN")}</div><h1>{lang === "zh" ? <>一起更强。<br /><em>一起更远。</em></> : <>Stronger together.<br /><em>Further together.</em></>}</h1><p>{t("CAFEN (China–ASEAN Female Entrepreneurs Network) unites education and industry across borders, equipping women with practical skills, trusted mentorship, verifiable certification, and real enterprise opportunities.")}</p></div>
     <div className="about-story"><div className="about-logo"><img src="/cafen-logo.png" alt="CAFEN emblem" /></div><div><div className="section-kicker">{t("OUR STORY")}</div><h2>{lang === "zh" ? <>创办背后的<em>故事</em></> : <>Story behind the creation</>}</h2><p>{t("Across Asia, many talented women carry quiet pressures behind closed doors, holding back their ambitions for fear of judgment or lack of support. CAFEN was created to change that reality by proving that knowledge should do more than build businesses. CAFEN will honor their dignity and give every woman a confident voice.")}</p><p>{t("At CAFEN, we turn care into real capability. By connecting women across China and ASEAN with practical AI and vocational skills, trusted mentorship, and true financial freedom, we build a safe and respectful sisterhood where no woman ever has to walk her journey alone.")}</p></div></div>
-    <div className="values-grid">{[[Target, "Our mission", "Make practical learning and business knowledge more accessible."], [Globe2, "Our reach", "Encourage exchange across China and ASEAN."], [HeartHandshake, "Our belief", "Progress grows when women learn, collaborate and support one another."]].map(([Icon, title, copy]) => <div className="value-card" key={title}><Icon /><h3>{t(title)}</h3><p>{t(copy)}</p></div>)}</div></div>;
+    <div className="values-grid">{[[Target, "Our mission", "Make practical learning and business knowledge more accessible."], [Globe2, "Our reach", "Encourage exchange across China and ASEAN."], [HeartHandshake, "Our belief", "Progress grows when women learn, collaborate and support one another."]].map(([Icon, title, copy]) => <div className="value-card" key={title}><Icon /><h3>{t(title)}</h3><p>{t(copy)}</p></div>)}</div>
+    <section className="about-vision"><div className="section-kicker">{t("OUR SHARED MISSION")}</div><h2>{lang === "zh" ? <>赋能中国与东盟的<em>女性。</em></> : <>Empowering women across China and ASEAN.</>}</h2><p>{t("Empowerment is never just about how far one person can go alone. It is about how many others we lift forward with us.")}</p><p>{t("We believe knowledge must do more than build businesses. It must empower, protect, and give a strong voice to every woman, creating a society where women feel safe, respected, and free to thrive.")}</p><p>{t("Today, transformative technologies from artificial intelligence to green innovation are opening doors once reserved only for giants. Yet technology alone does not create success. People do. By uniting real world industry experience with practical education, we equip women across China and Southeast Asia with the digital tools, adaptability, and confidence to compete beyond borders.")}</p><p>{t("These organisations turn shared knowledge into lasting cross-border partnerships.")}</p><ul className="partner-row">{PARTNERS.map((partner) => <li key={partner.name}>{partner.src ? <img src={partner.src} alt="" /> : <span className="partner-mark" aria-hidden="true">{partner.name.slice(0, 1)}</span>}<span>{pick(partner.name, partner.nameZh)}</span></li>)}</ul></section></div>;
 }
 
-function Guidance() {
+function Guidance({ go }) {
   const { lang, t, pick } = useLang();
   const [guides, setGuides] = useState([]);
   const [activeId, setActiveId] = useState(null);
@@ -567,16 +756,16 @@ function Guidance() {
   }, []);
   const active = guides.find((guide) => guide.id === activeId);
   return <div className="page-wrap">
-    <div className="page-hero"><div className="section-kicker">{t("Guidance")}</div><h1>{lang === "zh" ? <>这周就能<br /><em>用上的建议。</em></> : <>Advice you can<br /><em>use this week.</em></>}</h1><p>{t("Short guides for learning, responsible AI, business readiness and one China–ASEAN market conversation. Basic membership and above opens the full text.")}</p></div>
+    <div className="page-hero"><div className="section-kicker">{t("Guidance")}</div><h1>{lang === "zh" ? <>这周就能<br /><em>用上的建议。</em></> : <>Advice you can<br /><em>use this week.</em></>}</h1><p>{t("Short guides for the work around a lesson. An administrator can open the full text.")}</p></div>
     {error && <p className="form-error">{t(error)}</p>}
     <div className="guide-layout">
       <div>{guides.map((guide) => <button className={guide.id === activeId ? "guide-button active" : "guide-button"} key={guide.id} onClick={() => setActiveId(guide.id)}><small>{t(guide.tag)}</small><b>{pick(guide.title, guide.titleZh)}</b></button>)}</div>
-      {active && <article className="guide-reader"><div className="section-kicker">{t(active.tag)}</div><h2>{pick(active.title, active.titleZh)}</h2>{active.locked ? <><p>{pick(active.summary, active.summaryZh)}</p><p>{t("Membership is set by an administrator.")}</p></> : pick(active.body, active.bodyZh).split("\n\n").map((paragraph) => <p key={paragraph.slice(0, 24)}>{paragraph}</p>)}</article>}
+      {active && <article className="guide-reader"><div className="section-kicker">{t(active.tag)}</div><h2>{pick(active.title, active.titleZh)}</h2>{active.locked ? <><p>{pick(active.summary, active.summaryZh)}</p><AccessNote go={go} /></> : pick(active.body, active.bodyZh).split("\n\n").map((paragraph) => <p key={paragraph.slice(0, 24)}>{paragraph}</p>)}</article>}
     </div>
   </div>;
 }
 
-function Community({ user, askAuth }) {
+function Community({ user, go }) {
   const { lang, t, pick } = useLang();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -584,16 +773,16 @@ function Community({ user, askAuth }) {
     api("/api/community").then(setData).catch((err) => setError(err.message));
   }, [user?.id]);
   return <div className="page-wrap">
-    <div className="page-hero"><div className="section-kicker">{t("COMMUNITY & CONNECTION")}</div><h1>{lang === "zh" ? <>更好的连接。<br /><em>更大的可能。</em></> : <>Better connections.<br /><em>Bigger possibilities.</em></>}</h1><p>{t("Premium gatherings are marked on the calendar. The directory lists each company and what it does.")}</p></div>
+    <div className="page-hero"><div className="section-kicker">{t("THE NEXT STEP")}</div><h1>{lang === "zh" ? <>来参加下一次<br /><em>对接。</em></> : <>Join the next<br /><em>introduction.</em></>}</h1><p>{t("The next introduction is a small room. Each person brings one request: a buyer, a supplier, or a partner. The list on this page names the gatherings, with the date and place. Contact CAFEN for a seat.")}</p></div>
     <div className="community-grid">
-      <div className="community-feature"><Users size={28} /><div className="section-kicker light">{t("A NETWORK THAT CONNECTS")}</div><h2>{lang === "zh" ? <>想法在共同成长中<br />生长。</> : <>Ideas grow when<br />we grow together.</>}</h2><p>{t("Each listing names a company, then says what that company does.")}</p>{!user && <button className="button button-light" onClick={() => askAuth("login")}>{t("Log in")} <ArrowRight size={16} /></button>}</div>
-      <div className="community-side">{(data?.events || []).map((event) => <div className="event-row" key={event.id}><b>{pick(event.title, event.titleZh)}</b><span>{formatDate(event.date, lang)} · {pick(event.location, event.locationZh)}</span>{event.locked ? <p>{t("Premium members can read the details.")}</p> : <p>{pick(event.summary, event.summaryZh)}</p>}</div>)}</div>
+      <div className="community-feature"><Users size={28} /><div className="section-kicker light">{t("THE NEXT STEP")}</div><h2>{lang === "zh" ? <>每人带一个<br />请求。</> : <>Each person brings<br />one request.</>}</h2><p>{t("Tell CAFEN the buyer, supplier, or partner you want to meet. We open a seat when the next gathering is set.")}</p><button className="button button-light" onClick={() => go("contact", { note: t("I would like a seat at the next introduction. I want to meet: ") })}>{t("Join our network")} <ArrowRight size={16} /></button></div>
+      <div className="community-side"><div className="section-kicker">{t("THE GATHERINGS")}</div><h2>{t("These are the introductions")}</h2>{(data?.events || []).map((event) => <div className="event-row" key={event.id}><b>{pick(event.title, event.titleZh)}</b><span>{formatDate(event.date, lang)} · {pick(event.location, event.locationZh)}</span>{event.locked ? <AccessNote go={go} note={t("Gatherings like this are opened by an administrator. Contact CAFEN to take part.")} /> : <p>{pick(event.summary, event.summaryZh)}</p>}</div>)}{data && data.events.length === 0 && <div className="price-note">{t("No gatherings are listed yet.")}</div>}</div>
     </div>
     <div className="member-board">
       <div className="section-kicker">{t("MEMBER DIRECTORY")}</div>
       {error && <p className="form-error">{t(error)}</p>}
-      {!user && <p className="price-note">{t("Log in to see members.")}</p>}
-      {user && !(data?.members || []).length && <p className="price-note">{t("Companies appear here after an admin adds them.")}</p>}
+      {!user && <><p className="price-note">{t("The directory lists member companies after an administrator opens the account. Contact CAFEN and we will set this up.")}</p><button type="button" className="button button-outline" onClick={() => go("contact")}>{t("Contact CAFEN")} <ArrowRight size={16} /></button></>}
+      {user && !(data?.members || []).length && <><p className="price-note">{t("Companies appear here after an admin adds them.")}</p><button type="button" className="button button-outline" onClick={() => go("contact")}>{t("Contact CAFEN")} <ArrowRight size={16} /></button></>}
       <div className="member-list">{(data?.members || []).map((member) => <article className="member-row" key={member.id}><b>{member.companyName}</b>{member.companyAbout && <p>{member.companyAbout}</p>}</article>)}</div>
     </div>
   </div>;
@@ -630,52 +819,20 @@ function Settings({ user, onSaved }) {
     <div className="section-kicker">{t("SETTINGS")}</div>
     <h1>{lang === "zh" ? <>你的<br /><em>资料。</em></> : <>Your<br /><em>profile.</em></>}</h1>
     <p>{t("Update the name on your certificates, your email, or your password. Leave the new password blank to keep the current one.")}</p>
-    <label>{t("Full name")}</label>
-    <input value={fullName} onChange={(event) => setFullName(event.target.value)} autoComplete="name" />
-    <label>{t("Email")}</label>
-    <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
-    <label>{t("Country")}</label>
-    <select value={country} onChange={(event) => setCountry(event.target.value)}>{COUNTRIES.map((item) => <option key={item} value={item}>{t(item)}</option>)}</select>
-    <label>{t("Current password")}</label>
-    <input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" />
-    <label>{t("New password")}</label>
-    <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" />
+    <label htmlFor="settings-name">{t("Full name")}</label>
+    <input id="settings-name" value={fullName} onChange={(event) => setFullName(event.target.value)} autoComplete="name" />
+    <label htmlFor="settings-email">{t("Email")}</label>
+    <input id="settings-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
+    <label htmlFor="settings-country">{t("Country")}</label>
+    <select id="settings-country" value={country} onChange={(event) => setCountry(event.target.value)}>{COUNTRIES.map((item) => <option key={item} value={item}>{t(item)}</option>)}</select>
+    <label htmlFor="settings-current">{t("Current password")}</label>
+    <input id="settings-current" type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" />
+    <label htmlFor="settings-new">{t("New password")}</label>
+    <input id="settings-new" type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" />
     {error && <p className="form-error">{t(error)}</p>}
     {message && <p className="price-note">{message}</p>}
     <button className="button button-primary" disabled={busy} type="submit">{t("Save")}</button>
   </form></div>;
-}
-
-function Membership({ user }) {
-  const { lang, t, pick } = useLang();
-  const [plans, setPlans] = useState([]);
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    api("/api/plans").then((data) => { setPlans(data.plans); setNote(data.priceNote); }).catch((err) => setError(err.message));
-  }, []);
-  const memberships = plans.filter((plan) => plan.code !== "path");
-  return <div className="page-wrap">
-    <div className="page-hero centered-hero"><div className="section-kicker">{t("BECOME PART OF CAFEN")}</div><h1>{lang === "zh" ? <>投资你的成长。<br /><em>拓展你的视野。</em></> : <>Invest in your growth.<br /><em>Expand your horizons.</em></>}</h1><p>{t("Basic opens the first path and the guides. Professional opens every path. Premium adds certificates and premium gatherings. A single path can also be bought on its own page.")}</p><p className="price-note">{t(note)}</p></div>
-    {error && <p className="form-error">{t(error)}</p>}
-    {user && <p className="price-note" style={{ textAlign: "center" }}>{lang === "zh" ? `${t("You are on")} ${t(TIER_LABEL[user.membershipTier])}。` : `${t("You are on")} ${t(TIER_LABEL[user.membershipTier])}.`}</p>}
-    <div className="plan-grid">{memberships.map((plan) => {
-      const features = lang === "zh" && plan.featuresZh ? plan.featuresZh : plan.features;
-      return <article className={plan.code === "premium" ? "plan-card featured" : "plan-card"} key={plan.code}>
-        <div className="section-kicker">{plan.code === "premium" ? t("RECOMMENDED") : t("Membership")}</div>
-        <h2 style={{ fontSize: 32 }}>{pick(plan.name, plan.nameZh)}</h2>
-        <div className="plan-price">{money(plan.priceCents, plan.currency)} <span>{t("sample")}</span></div>
-        <p>{pick(plan.description, plan.descriptionZh)}</p>
-        <ul>{features.map((feature) => <li key={feature}><CheckCircle2 size={15} /> {feature}</li>)}</ul>
-      </article>;
-    })}</div>
-    <div className="membership-contact">
-      <div className="section-kicker">{t("CONTACT")}</div>
-      <h2>{t("Ask about a package")}</h2>
-      <p>{t("These packages are an outline. Contact CAFEN to join. An administrator opens the account and sets the membership.")}</p>
-      <a className="button button-primary" href="mailto:hello@cafen.asia">hello@cafen.asia</a>
-    </div>
-  </div>;
 }
 
 function Verify({ seed }) {
@@ -683,6 +840,7 @@ function Verify({ seed }) {
   const [number, setNumber] = useState(seed || "");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  const resultRef = useRef(null);
   const check = async (value) => {
     const clean = value.trim();
     if (!clean) return;
@@ -690,30 +848,51 @@ function Verify({ seed }) {
     try {
       const data = await api(`/api/verify/${encodeURIComponent(clean)}`);
       setResult(data);
-      const url = new URL(window.location.href);
-      url.searchParams.set("certificate", clean);
-      window.history.replaceState({}, "", `${url.pathname}?${url.searchParams.toString()}`);
+      window.history.replaceState({}, "", locationHref("verify", { certificate: clean }));
     } catch (err) {
+      setResult(null);
       setError(err.message);
     }
   };
   useEffect(() => { if (seed) check(seed); }, [seed]);
+  useEffect(() => {
+    if (result) resultRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [result]);
+  const subject = result?.holderName
+    ? (result.certType === "lesson" ? pick(result.lessonTitle, result.lessonTitleZh) : pick(result.pathTitle, result.pathTitleZh))
+    : "";
+  const subjectLabel = result?.certType === "lesson" ? t("Lesson certificate") : t("Learning path certificate");
+  const heading = result?.status === "valid"
+    ? t("Valid certificate")
+    : result?.status === "revoked"
+      ? t("This certificate has been revoked and cannot be treated as valid.")
+      : t("No certificate with that number");
+  const StatusIcon = result?.status === "valid" ? CheckCircle2 : result?.status === "revoked" ? X : CircleHelp;
   return <div className="page-wrap verify-wrap"><div className="verify-card">
     <span className="verify-icon"><ShieldCheck size={28} /></span>
     <div className="section-kicker">{t("CERTIFICATE AUTHENTICITY")}</div>
     <h1>{lang === "zh" ? <>核验一张<br /><em>CAFEN 证书。</em></> : <>Verify a<br /><em>CAFEN certificate.</em></>}</h1>
     <p>{t("Enter the number printed on the certificate, or open the link in its QR code. Revoked certificates stay on record and do not verify as valid.")}</p>
     <form onSubmit={(event) => { event.preventDefault(); check(number); }}>
-      <label>{t("Certificate number")}</label>
-      <input value={number} onChange={(event) => setNumber(event.target.value)} placeholder="e.g. CAFEN-2026-AI-000001" />
+      <label htmlFor="verify-number">{t("Certificate number")}</label>
+      <input id="verify-number" value={number} onChange={(event) => setNumber(event.target.value)} placeholder="e.g. CAFEN-2026-AI-000001" />
       <button className="button button-primary full" type="submit">{t("Verify certificate")} <ArrowRight size={16} /></button>
     </form>
     {error && <p className="form-error">{t(error)}</p>}
-    {result && <div className={`verify-result ${result.status}`}><CircleHelp size={17} /><span><b>{result.status === "valid" ? t("Valid certificate") : result.status === "revoked" ? t("Revoked — not valid") : t("No certificate with that number")}</b>{result.holderName && <>{result.holderName}<br />{result.certType === "lesson" ? `${t("Lesson certificate")} · ${pick(result.lessonTitle, result.lessonTitleZh)}` : `${t("Learning path certificate")} · ${pick(result.pathTitle, result.pathTitleZh)}`}<br />{formatDate(result.issuedAt, lang)} · {result.number}</>}</span></div>}
+    {result && <div className={`verify-result ${result.status}`} ref={resultRef} role="status">
+      <p className="verify-status"><StatusIcon size={28} aria-hidden="true" />{heading}</p>
+      {result.status === "not_found" && <p className="verify-note">{t("Check the number printed on the certificate and try again.")}</p>}
+      <dl>
+        {result.holderName && <div><dt>{t("Holder")}</dt><dd>{result.holderName}</dd></div>}
+        {subject && <div><dt>{subjectLabel}</dt><dd>{subject}</dd></div>}
+        {result.issuedAt && <div><dt>{t("Issued on")}</dt><dd>{formatDate(result.issuedAt, lang)}</dd></div>}
+        <div><dt>{t("Certificate number")}</dt><dd>{result.number}</dd></div>
+      </dl>
+    </div>}
   </div></div>;
 }
 
-function Auth({ onSuccess }) {
+function Auth({ onSuccess, go }) {
   const { lang, t } = useLang();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -736,12 +915,13 @@ function Auth({ onSuccess }) {
     <div className="section-kicker">{t("WELCOME BACK")}</div>
     <h1>{lang === "zh" ? <>登录<br /><em>你的空间。</em></> : <>Log in to<br /><em>your space.</em></>}</h1>
     <p>{t("An administrator creates your account. Log in with the email they gave you.")}</p>
-    <label>{t("Email")}</label>
-    <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
-    <label>{t("Password")}</label>
-    <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
+    <label htmlFor="login-email">{t("Email")}</label>
+    <input id="login-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
+    <label htmlFor="login-password">{t("Password")}</label>
+    <input id="login-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
     {error && <p className="form-error">{t(error)}</p>}
     <button className="button button-primary full" disabled={busy} type="submit">{t("Log in")} <ArrowRight size={16} /></button>
+    <p className="auth-reset">{t("Forgot your password? Ask CAFEN to reset it.")} <button type="button" className="inline-link" onClick={() => go("contact", { note: `${t("Please reset the password for this email: ")}${email}` })}>{t("Contact CAFEN")}</button></p>
   </form></div>;
 }
 
@@ -764,6 +944,7 @@ function PathAdmin() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [askDelete, setAskDelete] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
   const [docLang, setDocLang] = useState("en");
   const [renaming, setRenaming] = useState(false);
@@ -921,7 +1102,8 @@ function PathAdmin() {
   };
 
   const remove = async () => {
-    if (!draft?.id || !window.confirm(`${t("Delete")} ${draft.title}?`)) return;
+    if (!draft?.id) return;
+    setAskDelete(false);
     setBusy(true);
     setError("");
     setMessage("");
@@ -1021,10 +1203,11 @@ function PathAdmin() {
         </>}
         <div className="path-editor-actions">
           <button className="button button-primary" disabled={busy} type="submit">{t("Save path")}</button>
-          {draft.id && <button className="button button-outline" disabled={busy} type="button" onClick={remove}>{t("Delete path")}</button>}
+          {draft.id && <button className="button button-outline" disabled={busy} type="button" onClick={() => setAskDelete(true)}>{t("Delete path")}</button>}
         </div>
       </form>}
     </div>
+    {askDelete && draft?.id && <ConfirmDialog title={`${t("Delete")} ${draft.title}?`} body={t("This cannot be undone.")} busy={busy} onCancel={() => setAskDelete(false)} onConfirm={remove} />}
   </div>;
 }
 
@@ -1036,6 +1219,7 @@ function HeritageAdmin() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [askDelete, setAskDelete] = useState(false);
   const load = async (keepId) => {
     const data = await api("/api/admin/heritage");
     setItems(data.items);
@@ -1083,7 +1267,8 @@ function HeritageAdmin() {
     }
   };
   const remove = async () => {
-    if (!draft?.id || !window.confirm(`${t("Delete")} ${draft.title}?`)) return;
+    if (!draft?.id) return;
+    setAskDelete(false);
     setBusy(true);
     setError("");
     setMessage("");
@@ -1121,10 +1306,11 @@ function HeritageAdmin() {
         {(draft.media || []).length > 0 && <div className="heritage-media-list">{draft.media.map((file) => <figure key={file.url}>{file.kind === "video" ? <video src={file.url} /> : <img src={file.url} alt="" />}<span>{file.name || file.url}</span><button type="button" className="text-button" onClick={() => setDraft({ ...draft, media: draft.media.filter((item) => item.url !== file.url) })}>{t("Remove")}</button></figure>)}</div>}
         <div className="path-editor-actions">
           <button className="button button-primary" disabled={busy} type="submit">{t("Save")}</button>
-          {draft.id && <button className="button button-outline" disabled={busy} type="button" onClick={remove}>{t("Delete")}</button>}
+          {draft.id && <button className="button button-outline" disabled={busy} type="button" onClick={() => setAskDelete(true)}>{t("Delete")}</button>}
         </div>
       </form>}
     </div>
+    {askDelete && draft?.id && <ConfirmDialog title={`${t("Delete")} ${draft.title}?`} body={t("This cannot be undone.")} busy={busy} onCancel={() => setAskDelete(false)} onConfirm={remove} />}
   </div>;
 }
 
@@ -1143,6 +1329,7 @@ function Admin({ currentUserId, tab }) {
   const [membershipTier, setMembershipTier] = useState("free");
   const [role, setRole] = useState("member");
   const [creating, setCreating] = useState(false);
+  const [pendingAccount, setPendingAccount] = useState(null);
   const load = async (value = query) => {
     const data = await api(`/api/admin/users?q=${encodeURIComponent(value)}`);
     setAccounts(data.accounts);
@@ -1187,7 +1374,7 @@ function Admin({ currentUserId, tab }) {
     }
   };
   const remove = async (account) => {
-    if (!window.confirm(`${t("Delete")} ${account.fullName}?`)) return;
+    setPendingAccount(null);
     setError("");
     setMessage("");
     setSavingId(account.id);
@@ -1231,24 +1418,32 @@ function Admin({ currentUserId, tab }) {
           <td><select value={draft.role} disabled={account.id === currentUserId} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, role: event.target.value } }))}><option value="member">{t("Member")}</option><option value="admin">{t("Admin")}</option></select></td>
           <td>
             <button className="text-button" disabled={!changed || savingId === account.id} onClick={() => save(account)}>{t("Save")}</button>
-            <button className="text-button" disabled={account.id === currentUserId || savingId === account.id} onClick={() => remove(account)}>{t("Delete")}</button>
+            <button className="text-button" disabled={account.id === currentUserId || savingId === account.id} onClick={() => setPendingAccount(account)}>{t("Delete")}</button>
           </td>
         </tr>;
       })}
     </tbody></table></div>
     </>}
+    {pendingAccount && <ConfirmDialog title={`${t("Delete")} ${pendingAccount.fullName}?`} body={t("This cannot be undone.")} busy={savingId === pendingAccount.id} onCancel={() => setPendingAccount(null)} onConfirm={() => remove(pendingAccount)} />}
   </div>;
 }
 
-function CheckoutModal({ payment, busy, error, onClose, onConfirm }) {
-  const { t, pick } = useLang();
-  return <div className="modal-backdrop" onClick={onClose}><div className="lesson-modal" onClick={(event) => event.stopPropagation()}>
-    <button className="modal-close" onClick={onClose}><X /></button>
-    <div className="section-kicker">{t("SANDBOX PAYMENT")}</div>
-    <h2>{pick(payment.planName, payment.planNameZh)}</h2>
-    <p>{t("Order")} {payment.id} · {money(payment.amountCents, payment.currency)}. {t("Confirming records a paid order and opens the access it includes. No card number is taken, and no bank is charged. This is the local sandbox gateway, for sample prices only.")}</p>
-    {error && <p className="form-error">{t(error)}</p>}
-    <button className="button button-primary full" disabled={busy} onClick={onConfirm}>{t("Confirm order")} <Check size={16} /></button>
+function ConfirmDialog({ title, body, busy, onCancel, onConfirm }) {
+  const { t } = useLang();
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === "Escape") onCancel();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+  return <div className="modal-backdrop" onClick={onCancel}><div className="lesson-modal confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title" onClick={(event) => event.stopPropagation()}>
+    <h2 id="confirm-title">{title}</h2>
+    <p>{body}</p>
+    <div className="hero-buttons">
+      <button className="button button-outline" type="button" onClick={onCancel}>{t("Cancel")}</button>
+      <button className="button button-primary" type="button" disabled={busy} onClick={onConfirm}>{t("Delete")}</button>
+    </div>
   </div></div>;
 }
 
@@ -1287,9 +1482,66 @@ function CertificateModal({ certificate, onClose }) {
   </div></div>;
 }
 
+function Contact({ noteSeed = "" }) {
+  const { lang, t } = useLang();
+  const [name, setName] = useState("");
+  const [organisation, setOrganisation] = useState("");
+  const [country, setCountry] = useState("China");
+  const [note, setNote] = useState(noteSeed);
+  useEffect(() => { setNote(noteSeed); }, [noteSeed]);
+  const [draft, setDraft] = useState("");
+  const [mailHref, setMailHref] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [copyHint, setCopyHint] = useState(false);
+  const submit = (event) => {
+    event.preventDefault();
+    const letter = [`Name: ${name}`, `Organisation: ${organisation}`, `Country: ${country}`, "", note].join("\n");
+    const href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("CAFEN")}&body=${encodeURIComponent(letter)}`;
+    setDraft(letter);
+    setMailHref(href);
+    setCopied(false);
+    setCopyHint(false);
+    window.location.href = href;
+  };
+  const copyDraft = async () => {
+    const field = document.getElementById("contact-draft");
+    try {
+      await navigator.clipboard.writeText(draft);
+      setCopied(true);
+      setCopyHint(false);
+    } catch {
+      field?.focus();
+      field?.select();
+      setCopied(false);
+      setCopyHint(true);
+    }
+  };
+  return <div className="page-wrap"><form className="settings-form contact-form" onSubmit={submit}>
+    <div className="section-kicker">{t("CONTACT CAFEN")}</div>
+    <h1>{lang === "zh" ? <>联系<br /><em>CAFEN。</em></> : <>Contact<br /><em>CAFEN.</em></>}</h1>
+    <p>{t("Tell us what you need.")} {t("A short note is enough. We read every message.")} {t("Please send this to asiacafen@gmail.com.")}</p>
+    <label htmlFor="contact-name">{t("Name")}</label>
+    <input id="contact-name" value={name} onChange={(event) => setName(event.target.value)} required autoComplete="name" />
+    <label htmlFor="contact-org">{t("Organisation")}</label>
+    <input id="contact-org" value={organisation} onChange={(event) => setOrganisation(event.target.value)} autoComplete="organization" />
+    <label htmlFor="contact-country">{t("Country")}</label>
+    <select id="contact-country" value={country} onChange={(event) => setCountry(event.target.value)}>{COUNTRIES.map((item) => <option key={item} value={item}>{t(item)}</option>)}</select>
+    <label htmlFor="contact-note">{t("What would you like to know?")}</label>
+    <textarea id="contact-note" value={note} onChange={(event) => setNote(event.target.value)} required rows={5} />
+    <button className="button button-primary" type="submit">{t("Send message")}</button>
+    {draft && <div className="contact-ready" role="status">
+      <p>{t("Sending opens your email app, addressed to asiacafen@gmail.com.")}</p>
+      <a id="contact-send" className="button button-primary" href={mailHref}>{t("Send message")}</a>
+      <textarea id="contact-draft" readOnly value={draft} rows={8} aria-label={t("Message to copy")} />
+      <button type="button" className="button button-outline" onClick={copyDraft}>{copied ? t("Copied") : t("Copy message")}</button>
+      {copyHint && <p className="price-note">{t("Select the message above and copy it.")}</p>}
+    </div>}
+  </form></div>;
+}
+
 function Footer({ go }) {
   const { t } = useLang();
-  return <footer className="footer"><div className="footer-main"><div className="footer-brand"><img src="/cafen-logo.png" alt="CAFEN logo" /><div><b>CAFEN</b><small>CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</small></div></div><p>{t("Empowering women. Connecting markets. Building the future.")}</p><div className="footer-links"><button onClick={() => go("about")}>{t("About")}</button><button onClick={() => go("heritage")}>{t("Heritage")}</button><button onClick={() => go("academy")}>{t("Academy")}</button><button onClick={() => go("guidance")}>{t("Guidance")}</button><button onClick={() => go("community")}>{t("Community")}</button><button onClick={() => go("verify")}>{t("Verify certificate")}</button></div></div><div className="footer-bottom"><span>© 2026 CAFEN</span><span>LEARN · CONNECT · GROW</span></div></footer>;
+  return <footer className="footer"><div className="footer-main"><div className="footer-brand"><img src="/cafen-logo.png" alt="CAFEN logo" /><div><b>CAFEN</b><small>CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</small></div></div><p>{t("Empowering women. Connecting markets. Building the future.")}</p><div className="footer-links"><button onClick={() => go("about")}>{t("About")}</button><button onClick={() => go("heritage")}>{t("Heritage")}</button><button onClick={() => go("academy")}>{t("Academy")}</button><button onClick={() => go("guidance")}>{t("Guidance")}</button><button onClick={() => go("community")}>{t("Community")}</button><button onClick={() => go("contact")}>{t("Contact")}</button><button onClick={() => go("verify")}>{t("Verify certificate")}</button><a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></div></div><div className="footer-bottom"><span>© 2026 CAFEN</span><span>LEARN · CONNECT · GROW</span></div></footer>;
 }
 
 createRoot(document.getElementById("root")).render(<LanguageProvider><App /></LanguageProvider>);

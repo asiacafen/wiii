@@ -52,6 +52,19 @@ function mapPath(row, user) {
   const progress = user ? pathProgress(user.id, row.id) : { completed: 0, total: 0 };
   const total = db.prepare("SELECT COUNT(*) AS total FROM lessons WHERE path_id = ?").get(row.id).total;
   const certificate = user ? activeCertificate(user.id, { pathId: row.id, certType: "path" }) : null;
+  const nextRow = user
+    ? db.prepare(`
+        SELECT title, title_zh AS titleZh
+        FROM lessons
+        WHERE path_id = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM lesson_progress
+            WHERE lesson_progress.lesson_id = lessons.id AND lesson_progress.user_id = ?
+          )
+        ORDER BY position
+        LIMIT 1
+      `).get(row.id, user.id)
+    : null;
   return {
     id: row.id,
     number: row.number,
@@ -70,7 +83,8 @@ function mapPath(row, user) {
     canCertify: canCertifyPath(user, row.id),
     certificate: certificate
       ? { number: certificate.certificate_number, issuedAt: certificate.issued_at, status: "valid" }
-      : null
+      : null,
+    nextLesson: nextRow ? { title: nextRow.title, titleZh: nextRow.titleZh } : null
   };
 }
 
@@ -165,7 +179,7 @@ app.post("/api/paths/:pathId/lessons/:lessonId/complete", requireUser, wrap((req
   if (lesson.kind === "assessment") {
     const result = gradeQuiz(lesson.quiz_json, req.body?.answers || {});
     if (!result.passed) {
-      return res.json({ completed: false, passed: false, score: result.score, correct: result.correct, total: result.total });
+      return res.json({ completed: false, passed: false, score: result.score, correct: result.correct, total: result.total, missed: result.missed });
     }
     db.prepare(`
       INSERT INTO lesson_progress (user_id, lesson_id, quiz_score, completed_at)
