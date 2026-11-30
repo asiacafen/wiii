@@ -200,24 +200,22 @@ export function entitlementFor(userId, pathId) {
   return db.prepare("SELECT source FROM path_entitlements WHERE user_id = ? AND path_id = ?").get(userId, pathId) || null;
 }
 
-export function canAccessPath(user, pathId) {
-  if (!user) return false;
-  if (user.membership_tier === "professional" || user.membership_tier === "premium") return true;
-  if (user.membership_tier === "basic" && pathId === "AI-FOUNDATION") return true;
-  return Boolean(entitlementFor(user.id, pathId));
+export const REGISTER_CLOSES_AT = "2026-12-30T23:59:00+08:00";
+
+export function registrationOpen(now = Date.now()) {
+  return now <= Date.parse(REGISTER_CLOSES_AT);
 }
 
-export function canCertifyPath(user, pathId) {
-  if (!user) return false;
-  if (user.membership_tier === "premium") return true;
-  return entitlementFor(user.id, pathId)?.source === "purchase";
+export function canAccessPath(user) {
+  return Boolean(user);
+}
+
+export function canCertifyPath(user) {
+  return Boolean(user);
 }
 
 export function canReadGuides(user) {
-  if (!user) return false;
-  if (tierRank(user.membership_tier) >= TIER_RANK.basic) return true;
-  const row = db.prepare("SELECT 1 AS ok FROM path_entitlements WHERE user_id = ? LIMIT 1").get(user.id);
-  return Boolean(row);
+  return Boolean(user);
 }
 
 function ensureColumn(table, column) {

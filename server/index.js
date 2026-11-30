@@ -27,6 +27,8 @@ import {
   canCertifyPath,
   canReadGuides,
   db,
+  REGISTER_CLOSES_AT,
+  registrationOpen,
   gradeQuiz,
   isCountry,
   pathProgress,
@@ -113,8 +115,24 @@ app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
 });
 
-app.post("/api/auth/register", wrap(() => {
-  throw new HttpError(403, "Accounts are created by an administrator.");
+app.post("/api/auth/register", wrap((req, res) => {
+  if (!registrationOpen()) throw new HttpError(403, "Registration has closed. Contact CAFEN to open an account.");
+  const fullName = text(req.body?.fullName, 80);
+  const email = text(req.body?.email, 120).toLowerCase();
+  const password = String(req.body?.password || "");
+  const country = text(req.body?.country, 40);
+  if (fullName.length < 2) throw new HttpError(400, "Enter your full name as it should appear on a certificate.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Enter a valid email address.");
+  if (password.length < 8) throw new HttpError(400, "Use a password of at least 8 characters.");
+  if (!isCountry(country)) throw new HttpError(400, "Choose a country.");
+  if (db.prepare("SELECT id FROM users WHERE email = ?").get(email)) throw new HttpError(409, "This email already has an account. Log in.");
+  const info = db.prepare(`
+    INSERT INTO users (email, password_hash, full_name, country, membership_tier, role, created_at)
+    VALUES (?, ?, ?, ?, 'premium', 'member', ?)
+  `).run(email, hashPassword(password), fullName, country, new Date().toISOString());
+  const user = userById(Number(info.lastInsertRowid));
+  setSession(res, user.id);
+  res.status(201).json({ user: publicUser(user) });
 }));
 
 app.post("/api/auth/login", wrap((req, res) => {
@@ -134,7 +152,7 @@ app.post("/api/auth/logout", (req, res) => {
 });
 
 app.get("/api/auth/me", (req, res) => {
-  res.json({ user: publicUser(req.user), countries: COUNTRIES });
+  res.json({ user: publicUser(req.user), countries: COUNTRIES, registration: { open: registrationOpen(), closesAt: REGISTER_CLOSES_AT } });
 });
 
 app.patch("/api/account", requireUser, wrap((req, res) => {
@@ -395,7 +413,7 @@ app.get("/api/verify/:number", (req, res) => {
 });
 
 app.get("/api/community", (req, res) => {
-  const premium = req.user?.membership_tier === "premium" || req.user?.role === "admin";
+  const premium = Boolean(req.user);
   const events = db.prepare("SELECT * FROM events ORDER BY sort_order").all().map((event) => ({
     id: event.id,
     title: event.title,
