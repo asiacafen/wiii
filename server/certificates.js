@@ -105,6 +105,7 @@ export async function issueCertificate({ user, certType, pathId, lessonId }) {
     const resolvedPathId = certType === "lesson" ? lesson?.path_id : pathId;
     const pathRow = db.prepare("SELECT * FROM learning_paths WHERE id = ?").get(resolvedPathId);
     if (!pathRow || (certType === "lesson" && !lesson)) throw new HttpError(404, "That learning record was not found.");
+    if (pathRow.status === "draft") throw new HttpError(403, "This course is not published yet.");
     if (certType !== "path" && certType !== "lesson") throw new HttpError(400, "Choose a lesson or a learning path certificate.");
 
     const existing = activeCertificate(user.id, { pathId: pathRow.id, lessonId: lesson?.id, certType });

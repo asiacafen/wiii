@@ -4,28 +4,29 @@ import { createRoot } from "react-dom/client";
 import {
   ArrowRight, ArrowUpRight, Award, BookOpen, BriefcaseBusiness, Check,
   CheckCircle2, ChevronRight, CircleHelp, Clock3, Compass, Download, Globe2,
-  GraduationCap, HeartHandshake, LockKeyhole, Menu, Play, QrCode, Search,
+  Eye, EyeOff, GraduationCap, HeartHandshake, LockKeyhole, Menu, Play, QrCode, Search, StickyNote,
   ShieldCheck, Sparkles, Target, Users, Video, X, ChartNoAxesCombined
 } from "lucide-react";
 import { api, downloadCertificate } from "./api.js";
-import { lessonIsHtml, sanitizeLessonHtml } from "./html.js";
+import { readDocx } from "./docx.js";
+import { lessonIsHtml, sanitizeLessonHtml, sanitizePastedHtml } from "./html.js";
 import "./styles.css";
 
 const ICONS = { sparkles: Sparkles, chart: ChartNoAxesCombined, target: Target, globe: Globe2, video: Video };
 const COUNTRIES = ["China", "Brunei", "Cambodia", "Indonesia", "Laos", "Malaysia", "Myanmar", "Philippines", "Singapore", "Thailand", "Vietnam", "Other"];
 const RANK = { free: 0, basic: 1, professional: 2, premium: 3 };
 const TIER_LABEL = { free: "Free account", basic: "Basic Member", professional: "Professional Member", premium: "Premium Member" };
-const CONTACT_EMAIL = "asiacafen@gmail.com";
+const CONTACT_EMAIL = "dannyngtw@gmail.com";
 const PARTNERS = [
   { name: "Guangdong Women Polytechnic", nameZh: "广东女子职业技术学院", src: "/partners/gdwp.png" },
   { name: "APR Electronic Services", src: "/partners/apr.jpg" },
   { name: "Lingnan Artisan Polytechnic", nameZh: "岭南工匠学院", src: "/partners/lingnan-seal.png" },
   { name: "Branding Association of Malaysia", src: "/partners/bam.jpg" },
   { name: "International Women's Federation of Commerce and Industry", src: "/partners/iwfci.png" },
-  { name: "Corporate Sustainability and Up Fashion Network" },
+  { name: "Corporate Sustainability and Up Fashion Network", src: "/partners/csun.png?v=1" },
   { name: "TAR UMT SME Centre", src: "/partners/sme-centre.png" },
   { name: "New Era University College", nameZh: "新纪元大学学院", src: "/partners/new-era.jpg" },
-  { name: "E3 Network", src: "/partners/e3.jpg" }
+  { name: "E3 Network", src: "/partners/e3.png?v=1" }
 ];
 const ROUTES = {
   home: "/",
@@ -87,6 +88,58 @@ function hours(duration, lang) {
   const tail = (duration || "").split("·")[1]?.trim() || "";
   return lang === "zh" ? tail.replace(/hours?/g, "小时") : tail;
 }
+function motion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+}
+const focusLesson = { id: null };
+function featuredPaths(paths) {
+  const active = paths.filter((path) => path.reading || (path.completedCount > 0 && path.nextLesson));
+  const foundation = paths.find((path) => path.id === "AI-FOUNDATION");
+  const ordered = [...paths].sort((a, b) => String(a.number).localeCompare(String(b.number)));
+  const chosen = [];
+  for (const path of [...active, foundation, ...ordered].filter(Boolean)) {
+    if (chosen.some((item) => item.id === path.id)) continue;
+    chosen.push(path);
+    if (chosen.length === 3) break;
+  }
+  return chosen;
+}
+function attachPoster(video) {
+  if (!video || video.dataset.posted) return;
+  video.dataset.posted = "1";
+  video.preload = "metadata";
+  const draw = () => {
+    if (!video.videoWidth) return;
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      video.poster = canvas.toDataURL("image/jpeg", 0.72);
+      video.currentTime = 0;
+    } catch { /* the browser keeps the frame it already showed */ }
+  };
+  video.addEventListener("loadeddata", () => { video.currentTime = Math.min(0.1, video.duration || 0.1); }, { once: true });
+  video.addEventListener("seeked", draw, { once: true });
+}
+function viewsFor(role) {
+  if (role === "admin") return ["member", "mentor", "admin"];
+  if (role === "mentor") return ["member", "mentor"];
+  return ["member"];
+}
+
+function storedView(person) {
+  if (!person) return null;
+  try {
+    const saved = localStorage.getItem(`cafen-view:${person.id}`);
+    return viewsFor(person.role).includes(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+const ENTER_AS = { member: "Enter as a member", mentor: "Enter as a mentor", admin: "Enter as an admin" };
+
 function App() {
   const { lang, t } = useLang();
   const [page, setPage] = useState(initialLocation.page);
@@ -95,6 +148,7 @@ function App() {
   const [tight, setTight] = useState(false);
   const navMode = useRef("full");
   const menuRef = useRef(null);
+  const roleRef = useRef(null);
   const barRef = useRef(null);
   const [paths, setPaths] = useState([]);
   const [user, setUser] = useState(null);
@@ -107,6 +161,10 @@ function App() {
   const [contactNote, setContactNote] = useState("");
   const [verifySeed, setVerifySeed] = useState(initialLocation.certificate);
   const [adminTab, setAdminTab] = useState("accounts");
+  const [view, setView] = useState("member");
+  const [viewReady, setViewReady] = useState(false);
+  const [choosingRole, setChoosingRole] = useState(false);
+  const [roleMenu, setRoleMenu] = useState(false);
 
   const refresh = async () => {
     const [me, catalog] = await Promise.all([api("/api/auth/me"), api("/api/paths")]);
@@ -167,6 +225,41 @@ function App() {
   }, [ready, user, page]);
 
   useEffect(() => {
+    if (!user) {
+      setView("member");
+      setChoosingRole(false);
+      setViewReady(false);
+      return;
+    }
+    const saved = storedView(user);
+    if (saved) {
+      setView(saved);
+      setChoosingRole(false);
+    } else if (viewsFor(user.role).length < 2) {
+      setView("member");
+      setChoosingRole(false);
+    } else {
+      setChoosingRole(true);
+    }
+    setViewReady(true);
+  }, [user]);
+
+  useEffect(() => {
+    if (!viewReady || !user || choosingRole || page !== "admin") return;
+    const allowed = (view === "admin" && user.role === "admin") || (view === "mentor" && (user.role === "mentor" || user.role === "admin"));
+    if (!allowed) go("dashboard");
+  }, [viewReady, user, choosingRole, view, page]);
+
+  useEffect(() => {
+    if (!roleMenu) return;
+    const onPointer = (event) => {
+      if (roleRef.current && !roleRef.current.contains(event.target)) setRoleMenu(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [roleMenu]);
+
+  useEffect(() => {
     if (!mobileOpen) return;
     const onKey = (event) => {
       if (event.key === "Escape") setMobileOpen(false);
@@ -193,7 +286,7 @@ function App() {
     setMobileOpen(false);
     const href = locationHref(next, { pathId, certificate });
     if (`${window.location.pathname}${window.location.search}` !== href) window.history.pushState({}, "", href);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: motion() });
   };
 
   const setAcademySearch = (value) => {
@@ -202,7 +295,8 @@ function App() {
     if (`${window.location.pathname}${window.location.search}` !== href) window.history.replaceState({}, "", href);
   };
 
-  const openPath = (path) => {
+  const openPath = (path, lessonId = null) => {
+    focusLesson.id = lessonId || null;
     go("path", { pathId: path.id });
   };
 
@@ -210,13 +304,42 @@ function App() {
     go("auth");
   };
 
+  const openCourseAsMember = (path) => {
+    if (user) {
+      try { localStorage.setItem(`cafen-view:${user.id}`, "member"); } catch { /* the choice still applies for this visit */ }
+      setView("member");
+    }
+    setChoosingRole(false);
+    openPath({ id: path.id });
+  };
+
+  const enterAs = (next, person = user) => {
+    if (!person) return;
+    const choice = viewsFor(person.role).includes(next) ? next : "member";
+    try { localStorage.setItem(`cafen-view:${person.id}`, choice); } catch { /* the choice still applies for this visit */ }
+    setView(choice);
+    setChoosingRole(false);
+    setRoleMenu(false);
+    if (choice === "admin") {
+      setAdminTab("accounts");
+      go("admin");
+    } else if (choice === "mentor") {
+      setAdminTab("paths");
+      go("admin");
+    } else {
+      go("dashboard");
+    }
+  };
+
   const afterAuth = async () => {
     const nextUser = await refresh();
-    if (window.location.pathname.replace(/\/+$/, "") === "/admin") {
-      setPage("admin");
+    const saved = storedView(nextUser);
+    if (viewsFor(nextUser?.role).length > 1 && !saved) {
+      setChoosingRole(true);
+      go("home");
       return nextUser;
     }
-    go("dashboard");
+    enterAs(saved || "member", nextUser);
     return nextUser;
   };
 
@@ -235,10 +358,9 @@ function App() {
     go("home");
   };
 
-  const resume = user ? resumePath(paths) : null;
-  const started = Boolean(resume && resume.completedCount > 0);
-  const primaryLabel = t(started ? "Continue learning" : "Start learning");
-  const primaryAction = () => (started ? openPath(resume) : go("academy"));
+  const resume = user ? (paths.find((item) => item.reading) || resumePath(paths)) : null;
+  const primaryLabel = t(user ? "Continue learning" : "Browse courses");
+  const primaryAction = () => (user && resume ? openPath(resume, resume.reading?.id) : go("academy"));
 
   useLayoutEffect(() => {
     const bar = barRef.current;
@@ -290,19 +412,39 @@ function App() {
       window.visualViewport?.removeEventListener("resize", schedule);
       document.fonts?.removeEventListener?.("loadingdone", schedule);
     };
-  }, [lang, user, primaryLabel, page, adminTab]);
+  }, [lang, user, primaryLabel, page, adminTab, view, choosingRole]);
 
-  const navClass = (id) => {
-    const active = {
-      home: page === "home",
-      academy: page === "academy" || page === "path",
-      guidance: page === "guidance",
-      about: page === "about",
-      heritage: page === "heritage",
-      community: page === "community"
-    }[id];
-    return active ? "nav-link active" : "nav-link";
-  };
+  const staff = user?.role === "admin" || user?.role === "mentor";
+  const mentorView = view === "mentor" && (user?.role === "mentor" || user?.role === "admin");
+  const roleViews = user ? viewsFor(user.role) : ["member"];
+  const workspace = Boolean(user) && !choosingRole && ["dashboard", "academy", "path", "community", "guidance", "settings", "admin"].includes(page);
+  const memberNav = [
+    [t("My learning"), () => go("dashboard"), page === "dashboard"],
+    [t("Courses"), () => go("academy"), page === "academy" || page === "path"],
+    [t("Community"), () => go("community"), page === "community"],
+    [t("Guidance"), () => go("guidance"), page === "guidance"]
+  ];
+  const navItems = !workspace
+    ? [
+        [t("Home"), () => go("home"), page === "home"],
+        [t("About CAFEN"), () => go("about"), page === "about"],
+        [t("Community"), () => go("community"), page === "community"],
+        [t("Academy"), () => go("academy"), page === "academy" || page === "path"],
+        [t("Heritage"), () => go("heritage"), page === "heritage"]
+      ]
+    : view === "admin" && user.role === "admin"
+      ? [
+          [t("Accounts"), () => enterAs("admin"), page === "admin" && adminTab === "accounts"],
+          [t("Learning paths"), () => { setAdminTab("paths"); go("admin"); }, page === "admin" && adminTab === "paths"],
+          [t("Heritage"), () => { setAdminTab("heritage"); go("admin"); }, page === "admin" && adminTab === "heritage"]
+        ]
+      : [
+          ...memberNav,
+          ...(mentorView ? [
+            [t("Your courses"), () => enterAs("mentor"), page === "admin" && adminTab !== "progress"],
+            [t("Progress"), () => { setAdminTab("progress"); go("admin"); }, page === "admin" && adminTab === "progress"]
+          ] : [])
+        ];
 
   return (
     <div className="app-shell">
@@ -314,44 +456,29 @@ function App() {
             <span className="brand-copy"><b>CAFEN</b><small>CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</small></span>
           </button>
           <nav className="nav">
-            {page === "admin" && user?.role === "admin" ? <>
-              <button className={adminTab === "accounts" ? "nav-link active" : "nav-link"} onClick={() => { setAdminTab("accounts"); setMobileOpen(false); }}>{t("Accounts")}</button>
-              <button className={adminTab === "paths" ? "nav-link active" : "nav-link"} onClick={() => { setAdminTab("paths"); setMobileOpen(false); }}>{t("Learning paths")}</button>
-              <button className={adminTab === "heritage" ? "nav-link active" : "nav-link"} onClick={() => { setAdminTab("heritage"); setMobileOpen(false); }}>{t("Heritage")}</button>
-            </> : <>
-              <button className={navClass("home")} onClick={() => go("home")}>{t("Home")}</button>
-              <button className={navClass("about")} onClick={() => go("about")}>{t("About CAFEN")}</button>
-              <button className={navClass("community")} onClick={() => go("community")}>{t("Community")}</button>
-              <button className={navClass("academy")} onClick={() => go("academy")}>{t("Academy")}</button>
-              <button className={navClass("heritage")} onClick={() => go("heritage")}>{t("Heritage")}</button>
-            </>}
+            {navItems.map(([label, action, active]) => <button key={label} className={active ? "nav-link active" : "nav-link"} onClick={action}>{label}</button>)}
           </nav>
         </div>
         <div className="top-right">
           <LanguageSwitch />
-          <button className="button button-primary button-small" onClick={primaryAction}>{primaryLabel} <ArrowUpRight size={15} /></button>
-          {user ? <button className={`nav-link account-name${page === "dashboard" ? " active" : ""}`} onClick={() => go("dashboard")}>{user.fullName}</button> : <button className={page === "auth" ? "nav-link active" : "nav-link"} onClick={() => askAuth("login")}>{t("Log in")}</button>}
+          {!workspace && <button className="button button-primary button-small" onClick={primaryAction}>{primaryLabel} <ArrowUpRight size={15} /></button>}
+          {user && roleViews.length > 1 && <div className="role-switch" ref={roleRef}>
+            <button type="button" className="nav-link" aria-expanded={roleMenu} aria-label={t("Switch role")} onClick={() => setRoleMenu((open) => !open)}>{t(view === "admin" ? "Admin" : view === "mentor" ? "Mentor" : "Member")}</button>
+            {roleMenu && <div className="more-menu role-menu">{roleViews.map((item) => <button key={item} type="button" className={item === view ? "active" : ""} onClick={() => enterAs(item)}>{t(ENTER_AS[item])}</button>)}</div>}
+          </div>}
+          {user ? <button className={`nav-link account-name${page === "dashboard" ? " active" : ""}`} onClick={() => enterAs(view)}>{user.fullName}</button> : <button className={page === "auth" ? "nav-link active" : "nav-link"} onClick={() => askAuth("login")}>{t("Log in")}</button>}
           {user && <button className={page === "settings" ? "nav-link active" : "nav-link"} onClick={() => go("settings")}>{t("Settings")}</button>}
           {user && <button className="nav-link" onClick={logout}>{t("Log out")}</button>}
           <div className="menu-wrap" ref={menuRef}>
             <button className="menu-button" onClick={() => setMobileOpen(!mobileOpen)} aria-label={t("Menu")} aria-expanded={mobileOpen}>{mobileOpen ? <X /> : <Menu />}</button>
             {mobileOpen && <div className="more-menu">
               <div className="menu-pages">
-                {page === "admin" && user?.role === "admin" ? <>
-                  <button className={adminTab === "accounts" ? "active" : ""} onClick={() => { setAdminTab("accounts"); setMobileOpen(false); }}>{t("Accounts")}</button>
-                  <button className={adminTab === "paths" ? "active" : ""} onClick={() => { setAdminTab("paths"); setMobileOpen(false); }}>{t("Learning paths")}</button>
-                  <button className={adminTab === "heritage" ? "active" : ""} onClick={() => { setAdminTab("heritage"); setMobileOpen(false); }}>{t("Heritage")}</button>
-                </> : <>
-                  <button className={page === "home" ? "active" : ""} onClick={() => go("home")}>{t("Home")}</button>
-                  <button className={page === "about" ? "active" : ""} onClick={() => go("about")}>{t("About CAFEN")}</button>
-                  <button className={page === "community" ? "active" : ""} onClick={() => go("community")}>{t("Community")}</button>
-                  <button className={page === "academy" || page === "path" ? "active" : ""} onClick={() => go("academy")}>{t("Academy")}</button>
-                  <button className={page === "heritage" ? "active" : ""} onClick={() => go("heritage")}>{t("Heritage")}</button>
-                </>}
+                {navItems.map(([label, action, active]) => <button key={label} className={active ? "active" : ""} onClick={action}>{label}</button>)}
               </div>
               <div className="menu-account">
-                <button onClick={primaryAction}>{primaryLabel}</button>
-                {user ? <button className={page === "dashboard" ? "active" : ""} onClick={() => go("dashboard")}>{user.fullName}</button> : <button className={page === "auth" ? "active" : ""} onClick={() => askAuth("login")}>{t("Log in")}</button>}
+                {!workspace && <button onClick={primaryAction}>{primaryLabel}</button>}
+                {user && roleViews.length > 1 && roleViews.map((item) => <button key={item} className={item === view ? "active" : ""} onClick={() => enterAs(item)}>{t(ENTER_AS[item])}</button>)}
+                {user ? <button className={page === "dashboard" ? "active" : ""} onClick={() => enterAs(view)}>{user.fullName}</button> : <button className={page === "auth" ? "active" : ""} onClick={() => askAuth("login")}>{t("Log in")}</button>}
               </div>
               {user && <button className={page === "settings" ? "active" : ""} onClick={() => go("settings")}>{t("Settings")}</button>}
               {user && <button onClick={logout}>{t("Log out")}</button>}
@@ -364,29 +491,40 @@ function App() {
       <main>
         {loadError && <p className="price-note" style={{ padding: "24px 9% 0" }}>{t(loadError)} {t("Run npm run dev in the project folder, then refresh.")}</p>}
         {!ready && <p className="loading-note">{t("Opening CAFEN…")}</p>}
-        {ready && page === "home" && <Home go={go} openPath={openPath} paths={paths} user={user} />}
-        {ready && page === "missing" && <Missing go={go} />}
-        {ready && page === "academy" && <Academy search={search} setSearch={setAcademySearch} paths={paths} openPath={openPath} go={go} signedIn={Boolean(user)} />}
-        {ready && page === "path" && <PathPage pathId={activePathId} version={version} go={go} onChange={refresh} onCertificate={openCertificate} />}
-        {ready && page === "dashboard" && user && <Dashboard user={user} paths={paths} openPath={openPath} onCertificate={openCertificate} />}
-        {ready && page === "settings" && user && <Settings user={user} onSaved={setUser} />}
-        {ready && page === "about" && <About />}
-        {ready && page === "heritage" && <Heritage go={go} />}
-        {ready && page === "guidance" && <Guidance go={go} />}
-        {ready && page === "contact" && <Contact noteSeed={contactNote} />}
-        {ready && page === "community" && <Community user={user} go={go} />}
-        {ready && page === "verify" && <Verify seed={verifySeed} />}
-        {ready && page === "auth" && <Auth onSuccess={afterAuth} go={go} />}
-        {ready && page === "admin" && user?.role === "admin" && <Admin currentUserId={user.id} tab={adminTab} />}
-        {ready && page === "admin" && user && user.role !== "admin" && <div className="page-wrap"><div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{t("This account cannot manage accounts.")}</h1></div></div>}
+        {ready && choosingRole && user && <RoleChoice onChoose={(next) => enterAs(next)} views={roleViews} />}
+        {ready && !choosingRole && page === "home" && <Home go={go} openPath={openPath} paths={paths} user={user} startLabel={primaryLabel} onStart={primaryAction} />}
+        {ready && !choosingRole && page === "missing" && <Missing go={go} />}
+        {ready && !choosingRole && page === "academy" && <Academy search={search} setSearch={setAcademySearch} paths={paths} openPath={openPath} go={go} signedIn={Boolean(user)} />}
+        {ready && !choosingRole && page === "path" && <PathPage pathId={activePathId} version={version} go={go} onChange={refresh} onCertificate={openCertificate} signedIn={Boolean(user)} />}
+        {ready && !choosingRole && page === "dashboard" && user && <Dashboard user={user} paths={paths} openPath={openPath} onCertificate={openCertificate} go={go} view={view} />}
+        {ready && !choosingRole && page === "settings" && user && <Settings user={user} onSaved={setUser} />}
+        {ready && !choosingRole && page === "about" && <About />}
+        {ready && !choosingRole && page === "heritage" && <Heritage go={go} />}
+        {ready && !choosingRole && page === "guidance" && <Guidance go={go} user={user} view={view} />}
+        {ready && !choosingRole && page === "contact" && <Contact noteSeed={contactNote} />}
+        {ready && !choosingRole && page === "community" && <Community user={user} go={go} />}
+        {ready && !choosingRole && page === "verify" && <Verify seed={verifySeed} />}
+        {ready && !choosingRole && page === "auth" && <Auth onSuccess={afterAuth} go={go} />}
+        {ready && !choosingRole && page === "admin" && (mentorView || (view === "admin" && user?.role === "admin")) && <Admin currentUserId={user.id} tab={adminTab} role={mentorView ? "mentor" : "admin"} onOpenCourse={openCourseAsMember} />}
+        {ready && !choosingRole && page === "admin" && user && !staff && <div className="page-wrap"><div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{t("This account cannot manage accounts.")}</h1></div></div>}
       </main>
-      <Footer go={go} />
+      <Footer go={go} user={user} />
       {certificate && <CertificateModal certificate={certificate} onClose={() => setCertificate(null)} />}
     </div>
   );
 }
 
-function Home({ go, openPath, paths, user }) {
+function RoleChoice({ views, onChoose }) {
+  const { lang, t } = useLang();
+  return <div className="page-wrap verify-wrap"><div className="verify-card auth-card">
+    <div className="section-kicker">{t("WELCOME BACK")}</div>
+    <h1>{lang === "zh" ? <>选择<br /><em>进入的身份。</em></> : <>Choose how<br /><em>to enter.</em></>}</h1>
+    <p>{t("You can switch this later from your name.")}</p>
+    <div className="role-choices">{views.map((item) => <button key={item} type="button" className="button button-outline full" onClick={() => onChoose(item)}>{t(ENTER_AS[item])}</button>)}</div>
+  </div></div>;
+}
+
+function Home({ go, openPath, paths, user, startLabel, onStart }) {
   const { lang, t } = useLang();
   const pillars = [
     [BookOpen, "Learning", "Lessons, notes and an assessment on each path.", () => go("academy")],
@@ -400,10 +538,10 @@ function Home({ go, openPath, paths, user }) {
         <h1>{lang === "zh" ? <>赋能女性。<br /><em>联结市场。</em><br />共创未来。</> : <>Empowering women.<br /><em>Connecting markets.</em><br />Building the future.</>}</h1>
         <p className="hero-desc">{t("Empowering women drives lasting economic growth and innovation. We connect women across China and ASEAN with industry ready skills, verifiable credentials, and international business opportunities.")}</p>
         <div className="hero-buttons">
-          <button className="button button-primary" onClick={() => go("academy")}>{t("Start learning")} <ArrowRight size={17} /></button>
+          <button className="button button-primary" onClick={onStart}>{startLabel} <ArrowRight size={17} /></button>
           <button className="button button-outline" onClick={() => go("about")}>{t("Discover our vision")}</button>
         </div>
-        <div className="hero-proof"><div className="proof-avatars"><span>中</span><span>马</span><span>东</span></div><span>{t("Learn locally. Connect globally.")}</span></div>
+        <div className="hero-proof"><div className="proof-avatars" aria-label={t("China, Malaysia, and ASEAN")}><span title={t("China")}>中</span><span title={t("Malaysia")}>马</span><span title={t("ASEAN")}>东</span></div><span>{t("Learn locally. Connect globally.")} {t("China, Malaysia, and ASEAN")}.</span></div>
       </div>
     </section>
     <section className="trust-strip">
@@ -437,7 +575,7 @@ function Home({ go, openPath, paths, user }) {
     </section>
     <section className="section paths-section">
       <div className="section-heading"><div><div className="section-kicker">{t("THE CAFEN ACADEMY")}</div><h2>{lang === "zh" ? <>推动事业向前的<br /><em>知识。</em></> : <>Knowledge that moves<br /><em>business forward.</em></>}</h2></div><button className="inline-link" onClick={() => go("academy")}>{t("View all learning paths")} <ArrowRight size={16} /></button></div>
-      <div className="path-grid">{paths.slice(0, 3).map((path) => <PathCard key={path.id} path={path} progress={path.completedCount} signedIn={Boolean(user)} onClick={() => openPath(path)} />)}</div>
+      <div className="path-grid">{featuredPaths(paths).map((path) => <PathCard key={path.id} path={path} progress={path.completedCount} signedIn={Boolean(user)} onClick={() => openPath(path, path.reading?.id)} />)}</div>
     </section>
     <section className="section how-section">
       <div className="section-kicker">{t("YOUR JOURNEY")}</div><h2>{lang === "zh" ? <>带着目标学习。<br /><em>每一步都在成长。</em></> : <>Learn with purpose.<br /><em>Grow with every step.</em></>}</h2>
@@ -453,6 +591,7 @@ function Heritage({ go }) {
   const [items, setItems] = useState([]);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [gallery, setGallery] = useState(null);
   useEffect(() => {
     api("/api/heritage").then((data) => setItems(data.items)).catch((err) => setError(err.message)).finally(() => setLoaded(true));
   }, []);
@@ -460,10 +599,15 @@ function Heritage({ go }) {
     <div className="page-hero"><div className="section-kicker">{t("INTANGIBLE CULTURAL HERITAGE")}</div><h1>{lang === "zh" ? <>非物质文化遗产</> : <>Intangible cultural <em>heritage.</em></>}</h1></div>
     {error && <p className="form-error">{t(error)}</p>}
     {loaded && !error && items.length === 0 && <div className="access-note"><p>{t("These crafts are published by an administrator. Contact CAFEN to ask about one.")}</p><button type="button" className="button button-outline" onClick={() => go("contact")}>{t("Contact CAFEN")} <ArrowRight size={16} /></button></div>}
-    <div className="craft-grid">{items.map((item) => <article className="craft-card" key={item.id}>
-      {(item.media || []).length > 0 && <div className="craft-media">{item.media.map((file) => file.kind === "video" ? <video key={file.url} src={file.url} controls playsInline /> : <img key={file.url} src={file.url} alt="" />)}</div>}
-      <h3>{pick(item.title, item.titleZh)}</h3><p>{pick(item.body, item.bodyZh)}</p>
-    </article>)}</div>
+    <div className="craft-grid">{items.map((item) => {
+      const title = pick(item.title, item.titleZh);
+      const photos = (item.media || []).filter((file) => file.kind !== "video");
+      return <article className="craft-card" key={item.id}>
+        {(item.media || []).length > 0 && <div className="craft-media">{item.media.map((file) => file.kind === "video" ? <LessonVideo key={file.url} src={file.url} /> : <button type="button" className="craft-photo" key={file.url} onClick={() => setGallery({ photos, title, index: Math.max(0, photos.findIndex((photo) => photo.url === file.url)) })}><img src={file.url} alt={title} /></button>)}</div>}
+        <h3>{title}</h3><p>{pick(item.body, item.bodyZh)}</p>
+      </article>;
+    })}</div>
+    {gallery && <GalleryViewer gallery={gallery} setGallery={setGallery} />}
   </div>;
 }
 
@@ -478,11 +622,12 @@ function PathCard({ path, onClick, progress = 0, signedIn = false }) {
       open();
     }
   }}>
-    <div className="card-top"><span className={`path-icon ${path.color}`}><Icon size={20} /></span><span className="card-number">{path.number}</span></div>
+    <div className="card-top"><span className={`path-icon ${path.color}`}><Icon size={20} /></span><span className="card-number">{path.number}</span>{path.id === "SHARP-READING" && <span className="edition-tag">{t("Full reading edition")}</span>}</div>
     <div className="card-category">{t(path.category)} <span>·</span> {t(path.level)}</div>
     <h3>{pick(path.title, path.titleZh)}</h3>
     <p>{pick(path.description, path.descriptionZh)}</p>
     <div className="card-meta"><span><BookOpen size={14} /> {total} {t("lessons")}</span><span><Clock3 size={14} /> {hours(path.duration, lang)}</span></div>
+    {path.reading && <p className="card-reading">{t("Reading now")}: {pick(path.reading.title, path.reading.titleZh)}</p>}
     {signedIn ? <div className="card-progress"><div><span>{t("YOUR PROGRESS")}</span><b>{progress}/{total}</b></div><div className="progress-track"><i style={{ width: `${total ? (progress / total) * 100 : 0}%` }}></i></div></div> : <p className="card-signin">{t("Progress is saved after you log in.")}</p>}
     <span className="card-link">{t("Explore path")} <ArrowRight size={16} /></span>
   </article>;
@@ -504,16 +649,19 @@ function Missing({ go }) {
 function Academy({ search, setSearch, paths, openPath, go, signedIn }) {
   const { lang, t } = useLang();
   const [group, setGroup] = useState("all");
+  const [level, setLevel] = useState("all");
   const categories = FILTER_GROUPS.find((item) => item[0] === group)?.[2];
   const visible = paths.filter((path) => {
-    const text = `${path.title} ${path.titleZh || ""} ${path.description || ""} ${path.descriptionZh || ""} ${path.category}`.toLowerCase();
+    const text = `${path.title} ${path.titleZh || ""} ${path.description || ""} ${path.descriptionZh || ""} ${path.category} ${path.lessonText || ""}`.toLowerCase();
     const matchesSearch = text.includes(search.toLowerCase());
     const matchesGroup = !categories || categories.includes(path.category);
-    return matchesSearch && matchesGroup;
+    const matchesLevel = level === "all" || path.level === level;
+    return matchesSearch && matchesGroup && matchesLevel;
   });
   const clear = () => {
     setSearch("");
     setGroup("all");
+    setLevel("all");
   };
   return <div className="page-wrap">
     <div className="page-hero"><div className="section-kicker">{t("LEARN WITH CAFEN")}</div><h1>{lang === "zh" ? <>把远大的愿望变成<br /><em>切实的能力。</em></> : <>Turn bold ambition into<br /><em>unstoppable capability.</em></>}</h1><p>{t("Explore structured learning paths designed to bridge practical industry skills, digital innovation, and timeless cultural craft. Complete guided lessons, earn verifiable credentials, and track every milestone directly on your member account.")}</p></div>
@@ -528,18 +676,29 @@ function Academy({ search, setSearch, paths, openPath, go, signedIn }) {
     <div className="filter-row" role="group" aria-label={t("All paths")}>
       {FILTER_GROUPS.map(([id, label]) => <button type="button" key={id} className={group === id ? "active" : ""} aria-pressed={group === id} onClick={() => setGroup(id)}>{t(label)}</button>)}
     </div>
-    {visible.length === 0 ? <div className="empty-search"><p>{t("No matching paths.")}</p><button type="button" className="button button-outline" onClick={clear}>{t("Clear search")}</button></div> : <div className="path-grid academy-grid">{visible.map((path) => <PathCard key={path.id} path={path} progress={path.completedCount} signedIn={signedIn} onClick={() => openPath(path)} />)}</div>}
+    <div className="filter-row" role="group" aria-label={t("Level")}>
+      {[["all", "All levels"], ["Foundation", "Foundation"], ["Intermediate", "Intermediate"]].map(([id, label]) => <button type="button" key={id} className={level === id ? "active" : ""} aria-pressed={level === id} onClick={() => setLevel(id)}>{t(label)}</button>)}
+    </div>
+    {visible.length === 0 ? <div className="empty-search"><p>{t("No matching paths.")}</p><button type="button" className="button button-outline" onClick={clear}>{t("Clear search")}</button></div> : <div className="path-grid academy-grid">{visible.map((path) => <PathCard key={path.id} path={path} progress={path.completedCount} signedIn={signedIn} onClick={() => openPath(path, path.reading?.id)} />)}</div>}
     <div className="resource-panel"><div><div className="section-kicker">{t("Guidance")}</div><h2>{lang === "zh" ? <>课程之外的<br /><em>实用指南。</em></> : <>Guides for the work<br /><em>around the lessons.</em></>}</h2></div><button className="button button-primary" onClick={() => go("guidance")}>{t("Open the guidance library")} <ArrowRight size={16} /></button></div>
   </div>;
 }
 
-function PathPage({ pathId, version, go, onChange, onCertificate }) {
+function PathPage({ pathId, version, go, onChange, onCertificate, signedIn }) {
   const { lang, t, pick } = useLang();
   const [path, setPath] = useState(null);
   const [activeId, setActiveId] = useState(null);
   const [burstId, setBurstId] = useState("");
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [tocOpen, setTocOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [noteState, setNoteState] = useState("");
+  const [noteAway, setNoteAway] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const noteRef = useRef(null);
+  const dockRef = useRef(null);
+  const noteWasOpen = useRef(false);
 
   useEffect(() => {
     if (!pathId) return;
@@ -548,10 +707,52 @@ function PathPage({ pathId, version, go, onChange, onCertificate }) {
       if (!live) return;
       const next = decorate(data.path);
       setPath(next);
-      setActiveId((current) => current && next.lessons.some((item) => item.id === current) ? current : (next.lessons.find((item) => !item.completed) || next.lessons[0])?.id || null);
+      setNote(next.note || "");
+      const focus = focusLesson.id;
+      focusLesson.id = null;
+      setActiveId((current) => {
+        if (focus && next.lessons.some((item) => item.id === focus)) return focus;
+        return current && next.lessons.some((item) => item.id === current) ? current : (next.lessons.find((item) => !item.completed) || next.lessons[0])?.id || null;
+      });
     }).catch((err) => { if (live) setError(err.message); });
     return () => { live = false; };
   }, [pathId, version]);
+
+  const saveNote = async () => {
+    if (!path?.id) return;
+    setNoteState("");
+    try {
+      await api(`/api/paths/${path.id}/note`, { method: "PUT", body: { body: note } });
+      setNoteState("saved");
+    } catch (err) {
+      setNoteState(err.message);
+    }
+  };
+
+  useEffect(() => {
+    const node = noteRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      const away = !entry.isIntersecting;
+      setNoteAway(away);
+      if (!away) setNoteOpen(false);
+    }, { threshold: 0 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [path?.id, signedIn, path?.access]);
+
+  useEffect(() => {
+    if (!noteOpen) return;
+    dockRef.current?.focus();
+    const onKey = (event) => { if (event.key === "Escape") setNoteOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [noteOpen]);
+
+  useEffect(() => {
+    if (noteWasOpen.current && !noteOpen) saveNote();
+    noteWasOpen.current = noteOpen;
+  }, [noteOpen, note, path?.id]);
 
   if (!pathId) return <div className="page-wrap"><button className="back-link" onClick={() => go("academy")}>← {t("All learning paths")}</button><p>{t("Choose a learning path from the academy.")}</p></div>;
   if (error) return <div className="page-wrap"><p className="form-error">{t(error)}</p></div>;
@@ -584,7 +785,10 @@ function PathPage({ pathId, version, go, onChange, onCertificate }) {
   };
 
   const active = path.lessons.find((item) => item.id === activeId) || path.lessons[0];
-  const nextLesson = path.lessons.find((item) => item.index > (active?.index ?? -1) && !item.completed) || path.lessons.find((item) => item.index > (active?.index ?? -1));
+  const prevLesson = [...path.lessons].reverse().find((item) => item.index < (active?.index ?? 0));
+  const nextLesson = path.lessons.find((item) => item.index > (active?.index ?? -1));
+  const noteLabel = path.id === "DIGITAL-TRUST" ? "Your trust report" : path.id === "PRODUCT-MARKET" ? "Your blueprint" : path.id === "DIGITAL-BIZ" ? "Your conversion path" : path.id === "BIZ-GROWTH" ? "Your financial dashboard" : "Your notes";
+  const noteHint = path.id === "DIGITAL-TRUST" ? "One partner. The official source, the phone you found, and whether the three names match. This is your record, not a CAFEN clearance." : path.id === "DIGITAL-BIZ" ? "Four boxes: see, act, trust, and buy again." : path.id === "BIZ-GROWTH" ? "Amount left on each order, orders needed, late payment, and a 10% price cut." : "Keep this with the course. It stays after the assessment.";
 
   return <div className="page-wrap path-detail">
     <button className="back-link" onClick={() => go("academy")}>← {t("All learning paths")}</button>
@@ -597,34 +801,59 @@ function PathPage({ pathId, version, go, onChange, onCertificate }) {
       </div>
     </div>
     <div className="path-study">
-      <aside className="path-sidebar">
+      <aside className={tocOpen ? "path-sidebar is-open" : "path-sidebar"}>
         <div className="path-track-head">
           <span>{t("PATH PROGRESS")}</span>
           <b>{percent}<small>%</small></b>
           <div className={burstId ? "path-track-bar growing" : "path-track-bar"}><i style={{ width: `${percent}%` }} /></div>
           <small>{count} {t("of")} {total} {t("lessons completed")}</small>
         </div>
+        <button type="button" className="toc-toggle" aria-expanded={tocOpen} onClick={() => setTocOpen((open) => !open)}>{t("Lesson position", { current: (active?.index ?? 0) + 1, total })}</button>
+        <div className="part-jump">
+          <button type="button" disabled={!prevLesson} onClick={() => { if (!prevLesson) return; setActiveId(prevLesson.id); setTocOpen(false); }}>{t("Previous part")}</button>
+          <button type="button" disabled={!nextLesson} onClick={() => { if (!nextLesson) return; setActiveId(nextLesson.id); setTocOpen(false); }}>{t("Next part")}</button>
+        </div>
         <div className="module-track">
           <span className="module-line" aria-hidden="true"><i style={{ height: `${percent}%` }} /></span>
           {path.lessons.map((item) => {
+            const partway = item.readMark && ((item.readMark.en || 0) > 0 || (item.readMark.zh || 0) > 0);
             const state = [item.id === active?.id ? "active" : "", item.completed ? "done" : "", item.id === burstId ? "burst" : ""].filter(Boolean).join(" ");
-            return <button className={`module-node ${state}`} key={item.id} onClick={() => setActiveId(item.id)}>
+            return <button className={`module-node ${state}`} key={item.id} onClick={() => { setActiveId(item.id); setTocOpen(false); }}>
               <span className="module-dot">{item.completed ? <Check size={15} /> : String(item.index + 1).padStart(2, "0")}</span>
-              <span className="module-copy"><b>{pick(item.title, item.titleZh)}</b><small>{!path.access ? t("LOCKED") : item.kind === "assessment" ? t("Assessment") : item.completed ? t("COMPLETED") : t("START")}</small></span>
+              <span className="module-copy"><b>{pick(item.title, item.titleZh)}</b><small>{!path.access ? t("LOCKED") : item.kind === "assessment" ? t("Assessment") : item.completed ? t("COMPLETED") : partway ? t("Partway") : t("START")}</small></span>
             </button>;
           })}
         </div>
       </aside>
       <div className="path-reader-column">
-        {active && <LessonReader key={active.id} lesson={active} path={path} burst={burstId === active.id} go={go} onComplete={(answers) => completeLesson(active, answers)} onCertificate={onCertificate} onNext={nextLesson ? () => setActiveId(nextLesson.id) : null} />}
+        {signedIn && path.access && <form ref={noteRef} className="course-note" onSubmit={(event) => { event.preventDefault(); saveNote(); }}>
+          <label htmlFor="course-note">{t(noteLabel)}</label>
+          <textarea id="course-note" value={note} onChange={(event) => { setNote(event.target.value); setNoteState(""); }} onBlur={saveNote} rows={6} placeholder={t(noteHint)} />
+          <button className="button button-outline button-small" type="submit">{t("Save")}</button>
+          {noteState === "saved" && <p className="price-note">{t("Place saved")}</p>}
+          {noteState && noteState !== "saved" && <p className="form-error">{t(noteState)}</p>}
+        </form>}
+        {signedIn && path.access && noteAway && !noteOpen && <button type="button" className="note-bubble" onClick={() => setNoteOpen(true)} aria-label={t("Open your notes")}><StickyNote size={22} /></button>}
+        {signedIn && path.access && noteAway && noteOpen && <form className="note-dock" role="dialog" aria-label={t(noteLabel)} onSubmit={(event) => { event.preventDefault(); saveNote(); }}>
+          <button type="button" className="note-dock-close" onClick={() => setNoteOpen(false)} aria-label={t("Close")}>×</button>
+          <label htmlFor="course-note-dock">{t(noteLabel)}</label>
+          <textarea ref={dockRef} id="course-note-dock" value={note} onChange={(event) => { setNote(event.target.value); setNoteState(""); }} onBlur={saveNote} rows={8} placeholder={t(noteHint)} />
+          <button className="button button-outline button-small" type="submit">{t("Save")}</button>
+          {noteState === "saved" && <p className="price-note">{t("Place saved")}</p>}
+          {noteState && noteState !== "saved" && <p className="form-error">{t(noteState)}</p>}
+        </form>}
+        {active && <LessonReader key={active.id} lesson={active} path={path} burst={burstId === active.id} go={go} signedIn={signedIn} onComplete={(answers) => completeLesson(active, answers)} onCertificate={onCertificate} onNext={nextLesson ? () => setActiveId(nextLesson.id) : null} onPrevious={prevLesson ? () => setActiveId(prevLesson.id) : null} />}
       </div>
-      <aside className="certificate-side">
+      <aside className={done ? "certificate-side is-ready" : "certificate-side"}>
+        <div className="mobile-progress" aria-hidden="true"><i style={{ width: `${percent}%` }} /><span>{percent}%</span></div>
         <div className="certificate-mini"><div className="cert-mini-seal"><Award size={25} /></div><small>{path.certificate ? t("LEARNING PATH CERTIFICATE") : t("CAFEN ACADEMY")}</small><h3>{lang === "zh" ? (path.certificate ? <>证书<br /><em>已签发</em></> : <>结业<br /><em>证书</em></>) : (path.certificate ? <>Certificate<br /><em>issued</em></> : <>Certificate of<br /><em>Completion</em></>)}</h3><div className="cert-rule"></div><p>{path.certificate ? path.certificate.number : t("One active path certificate. Asking again returns the same number.")}</p></div>
         <h3>{path.canCertify ? t("Earn your path certificate") : t("Certificate access")}</h3>
-        <p>{path.canCertify ? t("Finish every lesson, including the assessment. The certificate records your name, this path, the date and a unique number.") : t("Certificates for this path are opened by CAFEN. Contact us and we will arrange it.")}</p>
+        <p className="cert-copy">{path.canCertify ? t("Finish every lesson, including the assessment. The certificate records your name, this path, the date and a unique number.") : t("Certificates for this path are opened by CAFEN. Contact us and we will arrange it.")}</p>
+        {done && path.canCertify && !path.certificate && <p className="cert-ready-note">{t("Your certificate is ready.")}</p>}
         {actionError && <p className="form-error">{t(actionError)}</p>}
         <div className="stack-buttons">
-          {!path.access && <button className="button button-primary full" type="button" onClick={() => go("contact", { note: t("Please open this path for me: {title}", { title: pick(path.title, path.titleZh) }) })}>{t("Ask CAFEN to open this path")} <ArrowRight size={16} /></button>}
+          {!path.access && !signedIn && <button className="button button-primary full" type="button" onClick={() => go("auth")}>{t("Log in to read this")} <ArrowRight size={16} /></button>}
+          {!path.access && signedIn && <button className="button button-primary full" type="button" onClick={() => go("contact", { note: t("Please open this path for me: {title}", { title: pick(path.title, path.titleZh) }) })}>{t("Ask CAFEN to open this path")} <ArrowRight size={16} /></button>}
           {path.access && !path.canCertify && <AccessNote go={go} />}
           {path.access && !path.canCertify && <button className="button button-outline full" type="button" onClick={() => go("contact", { note: t("Please turn on certificates for this path: {title}", { title: pick(path.title, path.titleZh) }) })}>{t("Ask CAFEN about certificates")}</button>}
           {path.access && <button className="button button-primary full" disabled={!done || !path.canCertify} onClick={issue}>{path.certificate ? t("View certificate") : done ? t("Generate certificate") : t("Complete all lessons first")} <ArrowRight size={16} /></button>}
@@ -634,10 +863,13 @@ function PathPage({ pathId, version, go, onChange, onCertificate }) {
   </div>;
 }
 
-function LessonBody({ value }) {
+function LessonBody({ value, bodyRef }) {
   if (!value) return null;
-  if (!lessonIsHtml(value)) return <div className="lesson-body">{value}</div>;
-  return <div className="lesson-body" dangerouslySetInnerHTML={{ __html: sanitizeLessonHtml(value) }} />;
+  if (!lessonIsHtml(value)) {
+    const parts = String(value).split(/\n{2,}|\n/).map((part) => part.trim()).filter(Boolean);
+    return <div className="lesson-body" ref={bodyRef}>{parts.map((part, index) => <p key={index}>{part}</p>)}</div>;
+  }
+  return <div className="lesson-body" ref={bodyRef} dangerouslySetInnerHTML={{ __html: sanitizeLessonHtml(value) }} />;
 }
 
 function AccessNote({ go, note }) {
@@ -648,15 +880,125 @@ function AccessNote({ go, note }) {
   </div>;
 }
 
-function LessonReader({ lesson, path, burst, go, onComplete, onCertificate, onNext }) {
-  const { t, pick } = useLang();
+function LessonVideo({ src }) {
+  const ref = useRef(null);
+  useEffect(() => { attachPoster(ref.current); }, [src]);
+  return <video ref={ref} src={src} controls playsInline preload="metadata" />;
+}
+
+function LessonReader({ lesson, path, burst, go, signedIn, onComplete, onCertificate, onNext, onPrevious }) {
+  const { t, pick, lang } = useLang();
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [savedNote, setSavedNote] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const [away, setAway] = useState(false);
+  const [pinComplete, setPinComplete] = useState(false);
+  const bodyRef = useRef(null);
+  const readAt = useRef(0);
+  const jumpRef = useRef(() => {});
+  const doneRef = useRef(lesson.completed);
+  doneRef.current = lesson.completed;
   const locked = !path.access;
+  const label = t("You left off here");
+  const markForLang = (lang === "zh" ? lesson.readMark?.zh : lesson.readMark?.en) || 0;
+
+  useEffect(() => {
+    const root = bodyRef.current;
+    root?.querySelectorAll("video").forEach(attachPoster);
+    if (!root || !signedIn || locked || lesson.completed || lesson.kind === "assessment") return;
+    readAt.current = markForLang;
+    const blocks = () => [...root.children];
+    const place = (index) => {
+      const items = blocks();
+      items.forEach((block) => block.classList.remove("is-read-mark"));
+      const target = items[index];
+      if (index > 0 && target && items.length >= 4) {
+        target.classList.add("is-read-mark");
+        target.dataset.readLabel = label;
+      }
+    };
+    const measure = () => {
+      const items = blocks();
+      if (!items.length) return 0;
+      let index = 0;
+      items.forEach((block, itemIndex) => {
+        if (block.getBoundingClientRect().top < 110) index = itemIndex;
+      });
+      if (items.length < 4) {
+        const seen = items.some((block) => {
+          const box = block.getBoundingClientRect();
+          return box.bottom > 80 && box.top < window.innerHeight;
+        });
+        return seen ? Math.max(index, 1) : 0;
+      }
+      const nearEnd = items[items.length - 1].getBoundingClientRect().top < window.innerHeight * 0.92;
+      setPinComplete((current) => current === nearEnd ? current : nearEnd);
+      return index;
+    };
+    const openedAt = readAt.current;
+    if (openedAt > 0 && openedAt < blocks().length && blocks().length >= 4) {
+      place(openedAt);
+      blocks()[openedAt]?.scrollIntoView({ block: "start", behavior: motion() });
+    }
+    let timer = 0;
+    let noteTimer = 0;
+    const send = (index, keepalive) => api(`/api/paths/${path.id}/lessons/${lesson.id}/mark`, { method: "PUT", body: { block: index, lang: lang === "zh" ? "zh" : "en" }, keepalive }).then(() => true).catch(() => false);
+    const remember = (index, keepalive = false) => {
+      if (doneRef.current || index <= readAt.current) return;
+      readAt.current = index;
+      if (openedAt > 0 && index > openedAt && blocks().length >= 4) {
+        root.querySelector(".is-read-mark")?.classList.remove("is-read-mark");
+        setAway(true);
+      }
+      send(index, keepalive).then((ok) => {
+        if (keepalive) return;
+        if (!ok) {
+          setSaveError(true);
+          setSavedNote(false);
+          return;
+        }
+        setSaveError(false);
+        setSavedNote(true);
+        window.clearTimeout(noteTimer);
+        noteTimer = window.setTimeout(() => setSavedNote(false), 5000);
+      });
+    };
+    jumpRef.current = () => {
+      place(openedAt);
+      blocks()[openedAt]?.scrollIntoView({ block: "start", behavior: motion() });
+      setAway(false);
+    };
+    const onScroll = () => {
+      measure();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => remember(measure()), 2500);
+    };
+    const flush = () => remember(measure(), true);
+    const frame = window.requestAnimationFrame(() => measure());
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      window.clearTimeout(noteTimer);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [signedIn, locked, lesson.completed, lesson.kind, lesson.id, path.id, label, lang, markForLang]);
 
   const submit = async () => {
+    if (lesson.quiz) {
+      const missing = lesson.quiz.filter((question) => answers[question.id] == null);
+      if (missing.length) {
+        setError(t("Questions left", { count: missing.length }));
+        document.getElementById(`quiz-${missing[0].id}`)?.scrollIntoView({ block: "center", behavior: motion() });
+        return;
+      }
+    }
     setBusy(true);
     setError("");
     try {
@@ -669,19 +1011,34 @@ function LessonReader({ lesson, path, burst, go, onComplete, onCertificate, onNe
     }
   };
 
+  const outcome = result || (lesson.completed ? { passed: lesson.kind !== "assessment" || lesson.score == null || lesson.score >= 60, score: lesson.score, correct: lesson.score === 100 ? lesson.questionCount : null, total: lesson.score === 100 ? lesson.questionCount : null } : null);
+  const showResult = Boolean(outcome && (lesson.kind === "assessment" || lesson.completed));
+  const hideReview = lesson.kind === "assessment" && lesson.completed;
+
   return <article className="path-reader">
     {burst && <div className="part-complete" role="status"><CheckCircle2 size={18} /> {t("Part complete")}</div>}
     <div className="section-kicker">{t(path.category)} · {t("LESSON")} {lesson.index + 1}</div>
     <h2>{pick(lesson.title, lesson.titleZh)}</h2>
-    {locked ? <AccessNote go={go} /> : <>
-      <LessonBody value={pick(lesson.body, lesson.bodyZh)} />
+    {savedNote && <p className="place-saved" role="status">{t("Place saved")}</p>}
+    {saveError && <p className="form-error" role="status">{t("The place could not be saved.")}</p>}
+    {away && <button type="button" className="text-button read-return" onClick={() => jumpRef.current()}>{t("Back to your place")}</button>}
+    {showResult && <div className={outcome.passed ? "result-card" : "result-card failed"} role="status">
+      {outcome.score != null && <b className="result-score">{outcome.score}</b>}
+      <div>
+        <strong>{outcome.passed ? t("Passed") : t("Not yet")}</strong>
+        {outcome.correct != null && outcome.total ? <p>{t("Correct count", { correct: outcome.correct, total: outcome.total })}</p> : null}
+        <p>{outcome.passed ? t("This lesson is already on your record") : t("Change your answers and submit again.")}</p>
+      </div>
+    </div>}
+    {locked ? (signedIn ? <AccessNote go={go} /> : <button type="button" className="button button-primary" onClick={() => go("auth")}>{t("Log in to read this")}</button>) : <>
+      {!hideReview && <LessonBody value={pick(lesson.body, lesson.bodyZh)} bodyRef={bodyRef} />}
       {(lesson.media || []).filter((item) => !String(pick(lesson.body, lesson.bodyZh) || "").includes(item.url)).map((item) => <div className="lesson-media" key={item.url}>{item.kind === "video"
-        ? <video src={item.url} controls playsInline />
+        ? <LessonVideo src={item.url} />
         : <img src={item.url} alt={item.name || ""} />}</div>)}
       {lesson.quiz && <div style={{ marginTop: 18 }}>
         {lesson.quiz.map((question) => {
           const missed = Boolean(result && !result.passed && (result.missed || []).includes(question.id));
-          return <fieldset key={question.id} className={missed ? "quiz-question missed" : "quiz-question"}>
+          return <fieldset id={`quiz-${question.id}`} key={question.id} className={missed ? "quiz-question missed" : "quiz-question"}>
             <legend>{pick(question.prompt, question.promptZh)}</legend>
             {(pick(question.choices, question.choicesZh) || []).map((choice, index) => <button type="button" key={`${question.id}-${index}`} className={answers[question.id] === index ? "quiz-option selected" : "quiz-option"} onClick={() => setAnswers((current) => ({ ...current, [question.id]: index }))}>{choice}</button>)}
             {missed && <p className="form-error">{t("This answer is not right.")}</p>}
@@ -689,18 +1046,25 @@ function LessonReader({ lesson, path, burst, go, onComplete, onCertificate, onNe
         })}
       </div>}
     </>}
-    {result && !result.passed && <p className="form-error">{t("Score failed", { score: result.score, correct: result.correct, total: result.total })} {t("Change your answers and submit again.")}</p>}
     {error && <p className="form-error">{t(error)}</p>}
-    {!locked && <div className="lesson-actions">
+    {lesson.review && <div className="quiz-review">{lesson.review.questions.map((question) => {
+      const missed = Array.isArray(lesson.review.missed) && lesson.review.missed.includes(question.id);
+      const choices = pick(question.choices, question.choicesZh) || question.choices || [];
+      return <fieldset key={question.id} className={missed ? "quiz-question missed" : "quiz-question"}><legend>{pick(question.prompt, question.promptZh)}</legend>{choices.map((choice, index) => <p key={index} className={index === question.answer ? "review-right" : ""}>{index === question.answer ? "✓ " : ""}{choice}</p>)}{missed && <p>{t("This answer was not right.")}</p>}</fieldset>;
+    })}</div>}
+    {!locked && <div className="part-jump">
+      <button type="button" disabled={!onPrevious} onClick={onPrevious || undefined}>{t("Previous part")}</button>
+      <button type="button" disabled={!onNext} onClick={onNext || undefined}>{t("Next part")}</button>
+    </div>}
+    {!locked && <div className={pinComplete ? "lesson-actions is-ready" : "lesson-actions"}>
       {!lesson.completed && <button className="button button-primary" disabled={busy} onClick={submit}>{lesson.kind === "assessment" ? t("Submit assessment") : t("Mark lesson as complete")} <Check size={16} /></button>}
-      {lesson.completed && <p className="muted-note">{t("This lesson is already on your record")}{lesson.score != null ? ` · ${t("score")} ${lesson.score}%` : ""}.</p>}
       {lesson.completed && onNext && <button className="button button-outline" onClick={onNext}>{t("Next part")} <ArrowRight size={16} /></button>}
       {lesson.completed && path.canCertify && <button className="button button-outline" onClick={() => onCertificate({ type: "lesson", lessonId: lesson.id }).catch((err) => setError(err.message))}>{t("Get the lesson certificate")} <Award size={16} /></button>}
     </div>}
   </article>;
 }
 
-function Dashboard({ user, paths, openPath, onCertificate }) {
+function Dashboard({ user, paths, openPath, onCertificate, go, view }) {
   const { lang, t, pick } = useLang();
   const [certificates, setCertificates] = useState([]);
   const [error, setError] = useState("");
@@ -710,26 +1074,48 @@ function Dashboard({ user, paths, openPath, onCertificate }) {
   const completed = paths.reduce((sum, path) => sum + (path.completedCount || 0), 0);
   const total = paths.reduce((sum, path) => sum + (path.lessonCount || 0), 0);
   const active = certificates.filter((item) => item.status === "valid").length;
+  const continuePath = [...paths].filter((path) => path.reading).sort((a, b) => String(b.reading.at).localeCompare(String(a.reading.at)))[0]
+    || paths.find((path) => path.access && path.nextLesson);
+  const startHere = !continuePath && paths.find((path) => path.id === "AI-FOUNDATION" && path.access);
+  const orderedPaths = [...paths].sort((a, b) => {
+    const rank = (item) => {
+      if (item.reading) return 0;
+      if (item.access && item.completedCount > 0 && item.completedCount < item.lessonCount) return 1;
+      if (startHere && item.id === startHere.id) return 2;
+      if (item.access) return 3;
+      return 4;
+    };
+    return rank(a) - rank(b) || String(a.number).localeCompare(String(b.number));
+  });
+  const lessonName = continuePath ? pick(continuePath.reading?.title || continuePath.nextLesson?.title, continuePath.reading?.titleZh || continuePath.nextLesson?.titleZh) : "";
+  const openContinue = () => continuePath ? openPath(continuePath, continuePath.reading?.id) : go("academy");
+  const pathCerts = certificates.filter((item) => item.certType === "path");
+  const lessonCerts = certificates.filter((item) => item.certType !== "path");
+  const certButton = (item) => <button className="guide-button" key={item.number} onClick={() => onCertificate({ number: item.number })}><small className={item.status === "valid" ? "status-valid" : "status-revoked"}>{t(item.status)}</small><b>{item.number}</b><span>{item.certType === "path" ? pick(item.pathTitle, item.pathTitleZh) : pick(item.lessonTitle, item.lessonTitleZh)}</span><small>{formatDate(item.issuedAt, lang)}</small></button>;
   return <div className="page-wrap dashboard-wrap">
     <div className="dashboard-welcome">
-      <div><div className="section-kicker">{t("MEMBER SPACE")}</div><h1>{lang === "zh" ? <>欢迎回来，<br /><em>{user.fullName}。</em></> : <>Welcome back,<br /><em>{user.fullName}.</em></>}</h1><p>{t(TIER_LABEL[user.membershipTier])}. {t("Your lessons and certificates are stored on this account.")}</p></div>
+      <div><div className="section-kicker">{t("MEMBER SPACE")}</div><h1>{lang === "zh" ? <>欢迎回来，<br /><em>{user.fullName}。</em></> : <>Welcome back,<br /><em>{user.fullName}.</em></>}</h1><p>{t(TIER_LABEL[user.membershipTier])}. {t("Your lessons and certificates are stored on this account.")}</p>{view === "mentor" && <button type="button" className="button button-outline button-small" onClick={() => go("admin")}>{t("Your courses")}</button>}{view === "admin" && <button type="button" className="button button-outline button-small" onClick={() => go("admin")}>{t("Admin")}</button>}</div>
       <div className="member-chip"><span className="member-avatar">{user.fullName.split(" ").map((part) => part[0]).join("").slice(0, 2)}</span><div><b>{user.fullName}</b><small>{t(user.country)} · {t(TIER_LABEL[user.membershipTier])}</small></div></div>
     </div>
+    {continuePath && <button type="button" className="continue-card" onClick={openContinue}><span>{t("Continue learning")}</span><b>{pick(continuePath.title, continuePath.titleZh)}</b><p>{lessonName}</p>{continuePath.reading && <small>{t("You left off here")}</small>}</button>}
     <div className="stats-row">
-      <div className="stat-card"><span>{t("LESSONS COMPLETED")}</span><b>{completed}<small> / {total}</small></b><BookOpen size={19} /></div>
-      <div className="stat-card"><span>{t("ACTIVE LEARNING PATHS")}</span><b>{paths.filter((path) => path.completedCount > 0).length}<small> / {paths.length}</small></b><Compass size={19} /></div>
-      <div className="stat-card"><span>{t("CERTIFICATES EARNED")}</span><b>{active}</b><Award size={19} /></div>
+      <button type="button" className="stat-card" onClick={openContinue}><span>{t("LESSONS COMPLETED")}</span><b>{completed}<small> / {total}</small></b><BookOpen size={19} /></button>
+      <button type="button" className="stat-card" onClick={() => go("academy")}><span>{t("ACTIVE LEARNING PATHS")}</span><b>{paths.filter((path) => path.completedCount > 0).length}<small> / {paths.length}</small></b><Compass size={19} /></button>
+      <button type="button" className="stat-card" onClick={() => document.getElementById("your-certificates")?.scrollIntoView({ behavior: motion(), block: "start" })}><span>{t("CERTIFICATES EARNED")}</span><b>{active}</b><Award size={19} /></button>
     </div>
     <div className="dashboard-columns">
       <section className="dashboard-panel">
         <div className="panel-heading"><div><div className="section-kicker">{t("CONTINUE LEARNING")}</div><h2>{t("Your learning paths")}</h2></div></div>
-        <div className="dashboard-paths">{paths.map((path) => <button type="button" className="dashboard-path" key={path.id} onClick={() => openPath(path)}><span className={`path-icon ${path.color}`}><path.icon size={18} /></span><span className="dash-path-copy"><b>{pick(path.title, path.titleZh)}</b><small>{path.completedCount} {t("of")} {path.lessonCount} {t("lessons")} · {path.access ? t("open") : t("locked")}</small><span className="progress-track"><i style={{ width: `${path.lessonCount ? (path.completedCount / path.lessonCount) * 100 : 0}%` }}></i></span></span><span className="icon-button" aria-hidden="true"><ArrowUpRight size={17} /></span></button>)}</div>
+        <div className="dashboard-paths">{orderedPaths.map((path) => <button type="button" className="dashboard-path" key={path.id} onClick={() => openPath(path, path.reading?.id)}><span className={`path-icon ${path.color}`}><path.icon size={18} /></span><span className="dash-path-copy"><b>{pick(path.title, path.titleZh)}</b><small>{startHere && path.id === startHere.id ? t("Start here") : path.reading ? `${t("Reading now")}: ${pick(path.reading.title, path.reading.titleZh)}` : `${path.completedCount} ${t("of")} ${path.lessonCount} ${t("lessons")}`} · {path.access ? t("open") : t("locked")}</small><span className="progress-track"><i style={{ width: `${path.lessonCount ? (path.completedCount / path.lessonCount) * 100 : 0}%` }}></i></span></span><span className="icon-button" aria-hidden="true"><ArrowUpRight size={17} /></span></button>)}</div>
       </section>
-      <aside className="dashboard-panel achievement-panel">
+      <aside className="dashboard-panel achievement-panel" id="your-certificates">
         <div className="section-kicker">{t("YOUR CERTIFICATES")}</div>
         {error && <p className="form-error">{t(error)}</p>}
         {certificates.length === 0 && <p>{t("Finish a path, then generate its certificate. A second click will not create another number.")}</p>}
-        {certificates.map((item) => <button className="guide-button" key={item.number} onClick={() => onCertificate({ number: item.number })}><small className={item.status === "valid" ? "status-valid" : "status-revoked"}>{t(item.status)}</small><b>{item.number}</b><span>{item.certType === "path" ? pick(item.pathTitle, item.pathTitleZh) : pick(item.lessonTitle, item.lessonTitleZh)}</span></button>)}
+        {pathCerts.length > 0 && <h3>{t("Path certificates")}</h3>}
+        {pathCerts.map(certButton)}
+        {lessonCerts.length > 0 && <h3>{t("Lesson certificates")}</h3>}
+        {lessonCerts.map(certButton)}
       </aside>
     </div>
   </div>;
@@ -743,24 +1129,42 @@ function About() {
     <section className="about-vision"><div className="section-kicker">{t("OUR SHARED MISSION")}</div><h2>{lang === "zh" ? <>赋能中国与东盟的<em>女性。</em></> : <>Empowering women across China and ASEAN.</>}</h2><p>{t("Empowerment is never just about how far one person can go alone. It is about how many others we lift forward with us.")}</p><p>{t("We believe knowledge must do more than build businesses. It must empower, protect, and give a strong voice to every woman, creating a society where women feel safe, respected, and free to thrive.")}</p><p>{t("Today, transformative technologies from artificial intelligence to green innovation are opening doors once reserved only for giants. Yet technology alone does not create success. People do. By uniting real world industry experience with practical education, we equip women across China and Southeast Asia with the digital tools, adaptability, and confidence to compete beyond borders.")}</p><p>{t("These organisations turn shared knowledge into lasting cross-border partnerships.")}</p><ul className="partner-row">{PARTNERS.map((partner) => <li key={partner.name}>{partner.src ? <img src={partner.src} alt="" /> : <span className="partner-mark" aria-hidden="true">{partner.name.slice(0, 1)}</span>}<span>{pick(partner.name, partner.nameZh)}</span></li>)}</ul></section></div>;
 }
 
-function Guidance({ go }) {
+function GuideBody({ text }) {
+  return text.split("\n\n").map((paragraph, index) => {
+    const trimmed = paragraph.trim();
+    if (trimmed.startsWith("## ")) return <h3 key={index}>{trimmed.slice(3)}</h3>;
+    return <p key={index}>{trimmed}</p>;
+  });
+}
+
+function Guidance({ go, user, view }) {
   const { lang, t, pick } = useLang();
   const [guides, setGuides] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [error, setError] = useState("");
+  const showMentor = user?.role === "mentor" || (user?.role === "admin" && view === "mentor");
   useEffect(() => {
     api("/api/guidance").then((data) => {
-      setGuides(data.guides);
-      setActiveId(data.guides[0]?.id || null);
+      setGuides(data.guides || []);
+      setActiveId((current) => current || data.guides?.[0]?.id || null);
     }).catch((err) => setError(err.message));
-  }, []);
-  const active = guides.find((guide) => guide.id === activeId);
+  }, [user?.id, user?.role]);
+  const visible = guides.filter((guide) => guide.audience !== "mentor" || showMentor);
+  const memberGuides = visible.filter((guide) => guide.audience !== "mentor");
+  const mentorGuides = visible.filter((guide) => guide.audience === "mentor");
+  const active = visible.find((guide) => guide.id === activeId) || visible[0];
+  const guideButton = (guide) => <button className={guide.id === active?.id ? "guide-button active" : "guide-button"} key={guide.id} onClick={() => setActiveId(guide.id)}><small>{t(guide.tag)}</small><b>{pick(guide.title, guide.titleZh)}</b></button>;
   return <div className="page-wrap">
-    <div className="page-hero"><div className="section-kicker">{t("Guidance")}</div><h1>{lang === "zh" ? <>这周就能<br /><em>用上的建议。</em></> : <>Advice you can<br /><em>use this week.</em></>}</h1><p>{t("Short guides for the work around a lesson. An administrator can open the full text.")}</p></div>
+    <div className="page-hero"><div className="section-kicker">{t("Guidance")}</div><h1>{lang === "zh" ? <>不会的时候<br /><em>先看这里。</em></> : <>Read this<br /><em>when you are unsure.</em></>}</h1><p>{t("Members can read how the site and the courses work. A mentor also has a first-week guide.")}</p></div>
     {error && <p className="form-error">{t(error)}</p>}
     <div className="guide-layout">
-      <div>{guides.map((guide) => <button className={guide.id === activeId ? "guide-button active" : "guide-button"} key={guide.id} onClick={() => setActiveId(guide.id)}><small>{t(guide.tag)}</small><b>{pick(guide.title, guide.titleZh)}</b></button>)}</div>
-      {active && <article className="guide-reader"><div className="section-kicker">{t(active.tag)}</div><h2>{pick(active.title, active.titleZh)}</h2>{active.locked ? <><p>{pick(active.summary, active.summaryZh)}</p><AccessNote go={go} /></> : pick(active.body, active.bodyZh).split("\n\n").map((paragraph) => <p key={paragraph.slice(0, 24)}>{paragraph}</p>)}</article>}
+      <div>
+        {memberGuides.length > 0 && <p className="guide-group">{t("For members")}</p>}
+        {memberGuides.map(guideButton)}
+        {mentorGuides.length > 0 && <p className="guide-group">{t("For mentors")}</p>}
+        {mentorGuides.map(guideButton)}
+      </div>
+      {active && <article className="guide-reader"><div className="section-kicker">{t(active.tag)}</div><h2>{pick(active.title, active.titleZh)}</h2>{active.locked ? <><p>{pick(active.summary, active.summaryZh)}</p>{!user ? <button type="button" className="button button-primary" onClick={() => go("auth")}>{t("Log in to read this")}</button> : <AccessNote go={go} />}</> : <GuideBody text={pick(active.body, active.bodyZh)} />}</article>}
     </div>
   </div>;
 }
@@ -769,21 +1173,61 @@ function Community({ user, go }) {
   const { lang, t, pick } = useLang();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
+  const [headline, setHeadline] = useState("");
+  const [lookingFor, setLookingFor] = useState("");
+  const [introNote, setIntroNote] = useState("");
+  const [introError, setIntroError] = useState("");
+  const [query, setQuery] = useState("");
   useEffect(() => {
-    api("/api/community").then(setData).catch((err) => setError(err.message));
+    api("/api/community").then((next) => {
+      setData(next);
+      setHeadline(next.introduction?.headline || "");
+      setLookingFor(next.introduction?.lookingFor || "");
+    }).catch((err) => setError(err.message));
   }, [user?.id]);
+  const saveIntro = async (event) => {
+    event.preventDefault();
+    setIntroError("");
+    setIntroNote("");
+    try {
+      const saved = await api("/api/community/introduction", { method: "POST", body: { headline, lookingFor } });
+      setIntroNote(t("Your introduction is in the directory."));
+      const next = await api("/api/community");
+      setData({ ...next, introduction: saved.introduction });
+    } catch (err) {
+      setIntroError(err.message);
+    }
+  };
   return <div className="page-wrap">
     <div className="page-hero"><div className="section-kicker">{t("THE NEXT STEP")}</div><h1>{lang === "zh" ? <>来参加下一次<br /><em>对接。</em></> : <>Join the next<br /><em>introduction.</em></>}</h1><p>{t("The next introduction is a small room. Each person brings one request: a buyer, a supplier, or a partner. The list on this page names the gatherings, with the date and place. Contact CAFEN for a seat.")}</p></div>
     <div className="community-grid">
       <div className="community-feature"><Users size={28} /><div className="section-kicker light">{t("THE NEXT STEP")}</div><h2>{lang === "zh" ? <>每人带一个<br />请求。</> : <>Each person brings<br />one request.</>}</h2><p>{t("Tell CAFEN the buyer, supplier, or partner you want to meet. We open a seat when the next gathering is set.")}</p><button className="button button-light" onClick={() => go("contact", { note: t("I would like a seat at the next introduction. I want to meet: ") })}>{t("Join our network")} <ArrowRight size={16} /></button></div>
-      <div className="community-side"><div className="section-kicker">{t("THE GATHERINGS")}</div><h2>{t("These are the introductions")}</h2>{(data?.events || []).map((event) => <div className="event-row" key={event.id}><b>{pick(event.title, event.titleZh)}</b><span>{formatDate(event.date, lang)} · {pick(event.location, event.locationZh)}</span>{event.locked ? <AccessNote go={go} note={t("Gatherings like this are opened by an administrator. Contact CAFEN to take part.")} /> : <p>{pick(event.summary, event.summaryZh)}</p>}</div>)}{data && data.events.length === 0 && <div className="price-note">{t("No gatherings are listed yet.")}</div>}</div>
+      <div className="community-side"><div className="section-kicker">{t("THE GATHERINGS")}</div><h2>{t("These are the introductions")}</h2>{data && data.events.length === 0 && <div className="price-note">{t("No gatherings are listed yet.")}</div>}{[t("Upcoming"), t("Finished gatherings")].map((label) => {
+        const today = new Date().toISOString().slice(0, 10);
+        const rows = (data?.events || []).filter((event) => (label === t("Upcoming") ? String(event.date || "") >= today : String(event.date || "") < today));
+        if (!rows.length) return null;
+        return <div key={label}><h3>{label}</h3>{rows.map((event) => <div className="event-row" key={event.id}><b>{pick(event.title, event.titleZh)}</b><span>{formatDate(event.date, lang)} · {pick(event.location, event.locationZh)}</span>{event.locked ? <button type="button" className="text-button" onClick={() => go("contact")}>{t("Ask CAFEN to join")}</button> : <p>{pick(event.summary, event.summaryZh)}</p>}</div>)}</div>;
+      })}</div>
     </div>
     <div className="member-board">
       <div className="section-kicker">{t("MEMBER DIRECTORY")}</div>
       {error && <p className="form-error">{t(error)}</p>}
+      {user && <form className="intro-form" onSubmit={saveIntro}>
+        <label htmlFor="intro-who">{t("Who you want to meet")}</label>
+        <input id="intro-who" value={headline} onChange={(event) => setHeadline(event.target.value)} required />
+        <label htmlFor="intro-offer">{t("What you can offer")}</label>
+        <textarea id="intro-offer" value={lookingFor} onChange={(event) => setLookingFor(event.target.value)} required rows={3} />
+        {introError && <p className="form-error">{t(introError)}</p>}
+        {introNote && <p className="price-note">{introNote}</p>}
+        <button className="button button-primary" type="submit">{t("Save introduction")}</button>
+      </form>}
       {!user && <><p className="price-note">{t("The directory lists member companies after an administrator opens the account. Contact CAFEN and we will set this up.")}</p><button type="button" className="button button-outline" onClick={() => go("contact")}>{t("Contact CAFEN")} <ArrowRight size={16} /></button></>}
-      {user && !(data?.members || []).length && <><p className="price-note">{t("Companies appear here after an admin adds them.")}</p><button type="button" className="button button-outline" onClick={() => go("contact")}>{t("Contact CAFEN")} <ArrowRight size={16} /></button></>}
-      <div className="member-list">{(data?.members || []).map((member) => <article className="member-row" key={member.id}><b>{member.companyName}</b>{member.companyAbout && <p>{member.companyAbout}</p>}</article>)}</div>
+      {user && <label className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search the directory")} /></label>}
+      {user && !(data?.members || []).length && <p className="price-note">{t("Companies appear here after an admin adds them.")}</p>}
+      <div className="member-list">{(data?.members || []).filter((member) => {
+        const hay = `${member.companyName} ${member.country} ${member.companyAbout} ${member.headline}`.toLowerCase();
+        return hay.includes(query.trim().toLowerCase());
+      }).map((member) => <article className="member-row" key={member.id}><b>{member.companyName || member.headline}</b>{member.country && <small>{t(member.country)}</small>}{member.headline && member.companyName && <p>{member.headline}</p>}{member.lookingFor && <p>{member.lookingFor}</p>}{member.companyAbout && <p>{member.companyAbout}</p>}</article>)}</div>
     </div>
   </div>;
 }
@@ -793,6 +1237,8 @@ function Settings({ user, onSaved }) {
   const [fullName, setFullName] = useState(user.fullName);
   const [email, setEmail] = useState(user.email);
   const [country, setCountry] = useState(user.country);
+  const [companyName, setCompanyName] = useState(user.companyName || "");
+  const [companyAbout, setCompanyAbout] = useState(user.companyAbout || "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -804,7 +1250,7 @@ function Settings({ user, onSaved }) {
     setError("");
     setMessage("");
     try {
-      const data = await api("/api/account", { method: "PATCH", body: { fullName, email, country, currentPassword, newPassword } });
+      const data = await api("/api/account", { method: "PATCH", body: { fullName, email, country, companyName, companyAbout, currentPassword, newPassword } });
       onSaved(data.user);
       setCurrentPassword("");
       setNewPassword("");
@@ -825,10 +1271,14 @@ function Settings({ user, onSaved }) {
     <input id="settings-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
     <label htmlFor="settings-country">{t("Country")}</label>
     <select id="settings-country" value={country} onChange={(event) => setCountry(event.target.value)}>{COUNTRIES.map((item) => <option key={item} value={item}>{t(item)}</option>)}</select>
+    <label htmlFor="settings-company">{t("Company")}</label>
+    <input id="settings-company" value={companyName} onChange={(event) => setCompanyName(event.target.value)} />
+    <label htmlFor="settings-about">{t("What the company does")}</label>
+    <textarea id="settings-about" value={companyAbout} onChange={(event) => setCompanyAbout(event.target.value)} rows={3} />
     <label htmlFor="settings-current">{t("Current password")}</label>
-    <input id="settings-current" type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} autoComplete="current-password" />
+    <SecretField id="settings-current" value={currentPassword} onChange={setCurrentPassword} autoComplete="current-password" />
     <label htmlFor="settings-new">{t("New password")}</label>
-    <input id="settings-new" type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" />
+    <SecretField id="settings-new" value={newPassword} onChange={setNewPassword} autoComplete="new-password" />
     {error && <p className="form-error">{t(error)}</p>}
     {message && <p className="price-note">{message}</p>}
     <button className="button button-primary" disabled={busy} type="submit">{t("Save")}</button>
@@ -892,6 +1342,13 @@ function Verify({ seed }) {
   </div></div>;
 }
 
+function SecretField({ id, value, onChange, autoComplete, required = false, minLength }) {
+  const { t } = useLang();
+  const [show, setShow] = useState(false);
+  const Icon = show ? EyeOff : Eye;
+  return <div className="secret-field"><input id={id} type={show ? "text" : "password"} value={value} onChange={(event) => onChange(event.target.value)} autoComplete={autoComplete} required={required} minLength={minLength} /><button type="button" onClick={() => setShow((current) => !current)} aria-label={show ? t("Hide") : t("Show")}><Icon size={18} /></button></div>;
+}
+
 function Auth({ onSuccess, go }) {
   const { lang, t } = useLang();
   const [email, setEmail] = useState("");
@@ -906,7 +1363,8 @@ function Auth({ onSuccess, go }) {
       await api("/api/auth/login", { method: "POST", body: { email, password } });
       await onSuccess();
     } catch (err) {
-      setError(err.message);
+      const known = t(err.message);
+      setError(lang === "zh" && known === err.message ? "登录没有成功。请再试一次。" : known);
     } finally {
       setBusy(false);
     }
@@ -918,7 +1376,7 @@ function Auth({ onSuccess, go }) {
     <label htmlFor="login-email">{t("Email")}</label>
     <input id="login-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
     <label htmlFor="login-password">{t("Password")}</label>
-    <input id="login-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
+    <SecretField id="login-password" value={password} onChange={setPassword} autoComplete="current-password" />
     {error && <p className="form-error">{t(error)}</p>}
     <button className="button button-primary full" disabled={busy} type="submit">{t("Log in")} <ArrowRight size={16} /></button>
     <p className="auth-reset">{t("Forgot your password? Ask CAFEN to reset it.")} <button type="button" className="inline-link" onClick={() => go("contact", { note: `${t("Please reset the password for this email: ")}${email}` })}>{t("Contact CAFEN")}</button></p>
@@ -934,10 +1392,10 @@ function blankLesson(number = 1) {
 }
 
 function blankPath() {
-  return { id: null, title: "", titleZh: "", description: "", descriptionZh: "", category: "TECHNOLOGY", level: "Foundation", duration: "", lessons: [blankLesson()] };
+  return { id: null, title: "", titleZh: "", description: "", descriptionZh: "", category: "TECHNOLOGY", level: "Foundation", duration: "", status: "draft", lessons: [blankLesson()] };
 }
 
-function PathAdmin() {
+function PathAdmin({ ownOnly = false, onOpenCourse }) {
   const { t } = useLang();
   const [paths, setPaths] = useState([]);
   const [draft, setDraft] = useState(null);
@@ -949,11 +1407,13 @@ function PathAdmin() {
   const [docLang, setDocLang] = useState("en");
   const [renaming, setRenaming] = useState(false);
   const [loaded, setLoaded] = useState(0);
+  const [preview, setPreview] = useState(null);
   const editorRef = useRef(null);
   const filled = useRef("");
+  const clean = useRef(true);
 
   const load = async (keepId) => {
-    const data = await api("/api/admin/paths");
+    const data = await api(ownOnly ? "/api/admin/paths?scope=own" : "/api/admin/paths");
     setPaths(data.paths);
     if (keepId) {
       const match = data.paths.find((item) => item.id === keepId);
@@ -963,8 +1423,27 @@ function PathAdmin() {
   };
 
   useEffect(() => {
+    setDraft(null);
+    clean.current = true;
     load().catch((err) => setError(err.message));
+  }, [ownOnly]);
+
+  useEffect(() => {
+    const onLeave = (event) => {
+      if (clean.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
   }, []);
+
+  const leaveDraft = () => {
+    if (clean.current) return true;
+    const ok = window.confirm(t("You have unsaved changes."));
+    if (ok) clean.current = true;
+    return ok;
+  };
 
   const updateLesson = (index, patch) => {
     setDraft((current) => ({
@@ -1080,9 +1559,12 @@ function PathAdmin() {
     document.execCommand(command, false, value);
   };
 
-  const save = async (event) => {
-    event.preventDefault();
-    const next = draftWithPage();
+  const save = async (status) => {
+    const next = { ...draftWithPage(), status };
+    if (!String(next.title || "").trim()) {
+      setError("Enter a title.");
+      return;
+    }
     setDraft(next);
     setBusy(true);
     setError("");
@@ -1092,7 +1574,8 @@ function PathAdmin() {
         method: next.id ? "PATCH" : "POST",
         body: next
       });
-      setMessage(`${data.path.title} ${t("was saved.")}`);
+      setMessage(`${data.path.title} ${status === "published" ? t("was published.") : t("was saved as a draft.")}`);
+      clean.current = true;
       await load(data.path.id);
     } catch (err) {
       setError(err.message);
@@ -1124,12 +1607,12 @@ function PathAdmin() {
     {message && <p className="price-note">{message}</p>}
     <div className="path-admin">
       <div className="path-admin-list">
-        <button className="button button-primary button-small" type="button" onClick={() => { setDraft(blankPath()); setPageIndex(0); setDocLang("en"); setRenaming(false); setMessage(""); setError(""); }}>{t("Add a course")}</button>
-        {(draft && !draft.id ? [draft] : []).concat(paths).map((item) => {
+        <button className="button button-primary button-small" type="button" onClick={() => { if (!leaveDraft()) return; clean.current = false; setDraft(blankPath()); setPageIndex(0); setDocLang("en"); setRenaming(false); setMessage(""); setError(""); }}>{t("Add a course")}</button>
+        {(draft && !draft.id ? [draft] : []).concat([...paths].sort((a, b) => Number(a.status !== "draft") - Number(b.status !== "draft"))).map((item) => {
           const open = draft && (draft.id ? draft.id === item.id : item === draft);
           const lessons = open ? draft.lessons : [];
           return <div key={item.id || "new-path"}>
-            <button type="button" className={open ? "guide-button active" : "guide-button"} onClick={() => { if (open) return; setDraft(item === draft ? item : structuredClone(paths.find((path) => path.id === item.id) || item)); setPageIndex(0); setDocLang("en"); setRenaming(false); setMessage(""); setError(""); }}><b>{item.title || t("Add a course")}</b><span>{item.titleZh}</span></button>
+            <button type="button" className={open ? "guide-button active" : "guide-button"} onClick={() => { if (open || !leaveDraft()) return; setDraft(item === draft ? item : structuredClone(paths.find((path) => path.id === item.id) || item)); setPageIndex(0); setDocLang("en"); setRenaming(false); setMessage(""); setError(""); }}><b>{item.title || t("Add a course")}</b><span>{item.titleZh}</span><small className={item.status === "draft" ? "path-status is-draft" : "path-status"}>{item.status === "published" ? t("Published") : t("Draft")}</small></button>
             {open && <div className="path-parts">
               {lessons.map((lesson, index) => <div className="path-part" key={lesson.id || `part-${index}`}>
                 <button type="button" className={index === pageIndex ? "part-button active" : "part-button"} onClick={() => openPage(index)}>{lesson.title || `${t("Page")} ${index + 1}`}</button>
@@ -1140,7 +1623,7 @@ function PathAdmin() {
           </div>;
         })}
       </div>
-      {draft && <form className="path-editor" onSubmit={save}>
+      {draft && <form className="path-editor" onInput={() => { clean.current = false; }} onSubmit={(event) => { event.preventDefault(); save("published"); }}>
         <div><label>{t("Title")}</label><input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required /></div>
         <div><label>{t("Subtitle")}</label><input value={draft.titleZh} onChange={(event) => setDraft({ ...draft, titleZh: event.target.value })} /></div>
         <div><label>{t("Description")}</label><textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></div>
@@ -1191,8 +1674,28 @@ function PathAdmin() {
               <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => format("insertUnorderedList")}>{t("List")}</button>
               <label className="media-picker">{t("Photo")}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(event) => { insertFiles(event.target.files || []); event.target.value = ""; }} /></label>
               <label className="media-picker">{t("Video")}<input type="file" accept="video/mp4,video/webm" onChange={(event) => { insertFiles(event.target.files || []); event.target.value = ""; }} /></label>
+              <label className="media-picker">{t("Import")}<input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={async (event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file || !editorRef.current) return;
+                setError("");
+                try {
+                  editorRef.current.innerHTML = sanitizePastedHtml(await readDocx(file));
+                  clean.current = false;
+                } catch (err) {
+                  setError(err.message || "That document could not be read.");
+                }
+              }} /></label>
             </div>
-            <div ref={editorRef} className="word-page" contentEditable role="textbox" aria-label={t("Lesson notes")} data-placeholder={t("Write here. Put a photo or video wherever the cursor is.")} suppressContentEditableWarning />
+            <div ref={editorRef} className="word-page" contentEditable role="textbox" aria-label={t("Lesson notes")} data-placeholder={t("Write here. Put a photo or video wherever the cursor is.")} suppressContentEditableWarning onPaste={(event) => {
+              const html = event.clipboardData?.getData("text/html");
+              const plain = event.clipboardData?.getData("text/plain");
+              if (!html && !plain) return;
+              event.preventDefault();
+              const source = html || String(plain).split(/\n{2,}/).map((part) => `<p>${part.replace(/\n/g, "<br>")}</p>`).join("");
+              document.execCommand("insertHTML", false, sanitizePastedHtml(source));
+              clean.current = false;
+            }} />
             <div className="sheet-bar">
               <div className="sheet-langs">
                 <button type="button" className={docLang === "en" ? "sheet active" : "sheet"} onClick={() => openLang("en")}>English</button>
@@ -1202,12 +1705,22 @@ function PathAdmin() {
           </div>}
         </>}
         <div className="path-editor-actions">
-          <button className="button button-primary" disabled={busy} type="submit">{t("Save path")}</button>
+          <button className="button button-outline" disabled={busy} type="button" onClick={() => {
+            const next = draftWithPage();
+            const lesson = next?.lessons?.[pageIndex];
+            if (!lesson) return;
+            setPreview({ title: docLang === "zh" ? (lesson.titleZh || lesson.title) : lesson.title, html: docLang === "zh" ? lesson.bodyZh : lesson.body });
+          }}>{t("Preview this part")}</button>
+          <button className="button button-outline" disabled={busy} type="button" onClick={() => save("draft")}>{t("Save draft")}</button>
+          <button className="button button-primary" disabled={busy} type="submit">{t("Publish")}</button>
+          {draft.id && draft.status === "published" && <button className="button button-outline" disabled={busy} type="button" onClick={() => onOpenCourse?.(draft)}>{t("Open as a member")}</button>}
           {draft.id && <button className="button button-outline" disabled={busy} type="button" onClick={() => setAskDelete(true)}>{t("Delete path")}</button>}
         </div>
+        <p className="price-note">{draft.status === "published" ? t("Published") : t("Draft")}. {t("A draft stays hidden until you publish it.")}</p>
       </form>}
     </div>
     {askDelete && draft?.id && <ConfirmDialog title={`${t("Delete")} ${draft.title}?`} body={t("This cannot be undone.")} busy={busy} onCancel={() => setAskDelete(false)} onConfirm={remove} />}
+    {preview && <div className="modal-backdrop" onClick={() => setPreview(null)}><div className="lesson-modal" onClick={(event) => event.stopPropagation()}><button type="button" className="modal-close" onClick={() => setPreview(null)} aria-label={t("Close")}>×</button><h2>{preview.title}</h2><LessonBody value={preview.html} /></div></div>}
   </div>;
 }
 
@@ -1314,7 +1827,49 @@ function HeritageAdmin() {
   </div>;
 }
 
-function Admin({ currentUserId, tab }) {
+function MentorProgress() {
+  const { t } = useLang();
+  const [members, setMembers] = useState([]);
+  const [error, setError] = useState("");
+  const [course, setCourse] = useState("all");
+  const [unfinished, setUnfinished] = useState(false);
+  useEffect(() => {
+    api("/api/mentor/progress").then((data) => setMembers(data.members || [])).catch((err) => setError(err.message));
+  }, []);
+  const courses = [];
+  for (const member of members) {
+    for (const path of member.paths || []) {
+      if (!courses.some((item) => item.id === path.id)) courses.push({ id: path.id, title: path.title });
+    }
+  }
+  const shown = members.map((member) => ({
+    ...member,
+    paths: (member.paths || []).filter((path) => (course === "all" || path.id === course) && (!unfinished || path.completedCount < path.lessonCount))
+  })).filter((member) => member.paths.length > 0);
+  return <div>
+    {error && <p className="form-error">{t(error)}</p>}
+    <div className="filter-row">
+      <select value={course} onChange={(event) => setCourse(event.target.value)} aria-label={t("Filter by course")}>
+        <option value="all">{t("All courses")}</option>
+        {courses.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+      </select>
+      <button type="button" className={unfinished ? "active" : ""} aria-pressed={unfinished} onClick={() => setUnfinished((value) => !value)}>{t("Not finished")}</button>
+    </div>
+    {!error && members.length === 0 && <p className="price-note">{t("No members are assigned to you yet.")}</p>}
+    {members.length > 0 && shown.length === 0 && <p className="price-note">{t("Nothing matches this filter.")}</p>}
+    {shown.map((member) => <section className="progress-member" key={member.id}>
+      <h2>{member.fullName}</h2>
+      <p className="price-note">{t(member.country)}</p>
+      {member.paths.map((path) => <div className="progress-path" key={path.id}>
+        <b>{path.title}</b>
+        <small>{path.completedCount} {t("of")} {path.lessonCount} {t("lessons")}{path.status === "draft" ? ` · ${t("Draft")}` : ""}{path.certificate ? ` · ${path.certificate.number}` : ""}</small>
+        <ul>{path.lessons.map((lesson) => <li key={lesson.id}>{lesson.completed ? "✓" : "·"} {lesson.title}{lesson.score != null ? ` · ${lesson.score}%` : ""}{lesson.stopped ? ` · ${t("Stopped here")}` : ""}</li>)}</ul>
+      </div>)}
+    </section>)}
+  </div>;
+}
+
+function Admin({ currentUserId, tab, role, onOpenCourse }) {
   const { lang, t } = useLang();
   const [query, setQuery] = useState("");
   const [accounts, setAccounts] = useState([]);
@@ -1327,13 +1882,14 @@ function Admin({ currentUserId, tab }) {
   const [password, setPassword] = useState("");
   const [country, setCountry] = useState("Malaysia");
   const [membershipTier, setMembershipTier] = useState("free");
-  const [role, setRole] = useState("member");
+  const [newRole, setNewRole] = useState("member");
   const [creating, setCreating] = useState(false);
   const [pendingAccount, setPendingAccount] = useState(null);
+  const [memberQuery, setMemberQuery] = useState("");
   const load = async (value = query) => {
     const data = await api(`/api/admin/users?q=${encodeURIComponent(value)}`);
     setAccounts(data.accounts);
-    setDrafts(Object.fromEntries(data.accounts.map((account) => [account.id, { membershipTier: account.membershipTier, role: account.role, companyName: account.companyName || "", companyAbout: account.companyAbout || "" }])));
+    setDrafts(Object.fromEntries(data.accounts.map((account) => [account.id, { membershipTier: account.membershipTier, role: account.role, companyName: account.companyName || "", companyAbout: account.companyAbout || "", memberIds: account.memberIds || [] }])));
   };
   useEffect(() => {
     load("").catch((err) => setError(err.message));
@@ -1359,12 +1915,12 @@ function Admin({ currentUserId, tab }) {
     setMessage("");
     setCreating(true);
     try {
-      const data = await api("/api/admin/users", { method: "POST", body: { fullName, email, password, country, membershipTier, role } });
+      const data = await api("/api/admin/users", { method: "POST", body: { fullName, email, password, country, membershipTier, role: newRole } });
       setFullName("");
       setEmail("");
       setPassword("");
       setMembershipTier("free");
-      setRole("member");
+      setNewRole("member");
       setMessage(`${data.user.fullName} ${t("was created.")}`);
       await load();
     } catch (err) {
@@ -1388,18 +1944,21 @@ function Admin({ currentUserId, tab }) {
       setSavingId(null);
     }
   };
+  const mentor = role === "mentor";
+  const shown = mentor ? (tab === "progress" ? "progress" : "paths") : tab;
+  const memberIdsOf = (list) => [...(list || [])].map(Number).sort((a, b) => a - b).join(",");
   return <div className="page-wrap admin-page">
-    <div className="page-hero"><div className="section-kicker">{t("ADMIN")}</div><h1>{lang === "zh" ? <>管理<br /><em>账号与课程。</em></> : <>Manage<br /><em>accounts and paths.</em></>}</h1><p>{t("Create an account, set the company shown in the directory, or change a membership. Add, edit, or delete a learning path and its lessons. The heritage page works the same way.")}</p></div>
-    {tab === "paths" ? <PathAdmin /> : tab === "heritage" ? <HeritageAdmin /> : <>
+    <div className="page-hero"><div className="section-kicker">{mentor ? t("Mentor") : t("ADMIN")}</div><h1>{mentor ? (lang === "zh" ? <>你的课程<br /><em>和学员进度。</em></> : <>Your courses<br /><em>and learner progress.</em></>) : (lang === "zh" ? <>管理<br /><em>账号与课程。</em></> : <>Manage<br /><em>accounts and paths.</em></>)}</h1><p>{mentor ? t("Save a course as a draft, or publish it for members. You can edit courses you created. Progress appears for the members an administrator assigned to you.") : t("Create an account, set the company shown in the directory, or change a membership. Add, edit, or delete a learning path and its lessons. The heritage page works the same way.")}</p></div>
+    {shown === "paths" ? <PathAdmin ownOnly={mentor} onOpenCourse={onOpenCourse} /> : shown === "heritage" ? <HeritageAdmin /> : shown === "progress" ? <MentorProgress /> : <>
     {error && <p className="form-error">{t(error)}</p>}
     {message && <p className="price-note">{message}</p>}
     <form className="admin-create" onSubmit={createAccount}>
       <div><label>{t("Full name")}</label><input value={fullName} onChange={(event) => setFullName(event.target.value)} required /></div>
       <div><label>{t("Email")}</label><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
-      <div><label>{t("Password")}</label><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} /></div>
+      <div><label>{t("Password")}</label><SecretField id="admin-password" value={password} onChange={setPassword} autoComplete="new-password" required minLength={8} /></div>
       <div><label>{t("Country")}</label><select value={country} onChange={(event) => setCountry(event.target.value)}>{COUNTRIES.map((item) => <option key={item} value={item}>{t(item)}</option>)}</select></div>
       <div><label>{t("Membership")}</label><select value={membershipTier} onChange={(event) => setMembershipTier(event.target.value)}>{Object.entries(TIER_LABEL).map(([tier, label]) => <option key={tier} value={tier}>{t(label)}</option>)}</select></div>
-      <div><label>{t("Role")}</label><select value={role} onChange={(event) => setRole(event.target.value)}><option value="member">{t("Member")}</option><option value="admin">{t("Admin")}</option></select></div>
+      <div><label>{t("Role")}</label><select value={newRole} onChange={(event) => setNewRole(event.target.value)}><option value="member">{t("Member")}</option><option value="mentor">{t("Mentor")}</option><option value="admin">{t("Admin")}</option></select></div>
       <button className="button button-primary" disabled={creating} type="submit">{t("Create account")}</button>
     </form>
     <form className="academy-toolbar" onSubmit={(event) => { event.preventDefault(); load().catch((err) => setError(err.message)); }}>
@@ -1409,18 +1968,26 @@ function Admin({ currentUserId, tab }) {
     <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>{t("Name")}</th><th>{t("Company")}</th><th>{t("What the company does")}</th><th>{t("Membership")}</th><th>{t("Role")}</th><th></th></tr></thead><tbody>
       {accounts.map((account) => {
         const draft = drafts[account.id] || account;
-        const changed = draft.membershipTier !== account.membershipTier || draft.role !== account.role || draft.companyName !== (account.companyName || "") || draft.companyAbout !== (account.companyAbout || "");
-        return <tr key={account.id}>
+        const changed = draft.membershipTier !== account.membershipTier || draft.role !== account.role || draft.companyName !== (account.companyName || "") || draft.companyAbout !== (account.companyAbout || "") || memberIdsOf(draft.memberIds) !== memberIdsOf(account.memberIds);
+        const members = accounts.filter((item) => item.role === "member");
+        return <React.Fragment key={account.id}>
+        <tr>
           <td>{account.fullName}{account.id === currentUserId ? <small> · {t("You")}</small> : ""}<br /><small>{account.email}</small></td>
           <td><input value={draft.companyName || ""} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, companyName: event.target.value } }))} /></td>
           <td><textarea value={draft.companyAbout || ""} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, companyAbout: event.target.value } }))} /></td>
           <td><select value={draft.membershipTier} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, membershipTier: event.target.value } }))}>{Object.entries(TIER_LABEL).map(([tier, label]) => <option key={tier} value={tier}>{t(label)}</option>)}</select></td>
-          <td><select value={draft.role} disabled={account.id === currentUserId} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, role: event.target.value } }))}><option value="member">{t("Member")}</option><option value="admin">{t("Admin")}</option></select></td>
+          <td><select value={draft.role} disabled={account.id === currentUserId} onChange={(event) => setDrafts((current) => ({ ...current, [account.id]: { ...draft, role: event.target.value } }))}><option value="member">{t("Member")}</option><option value="mentor">{t("Mentor")}</option><option value="admin">{t("Admin")}</option></select></td>
           <td>
             <button className="text-button" disabled={!changed || savingId === account.id} onClick={() => save(account)}>{t("Save")}</button>
             <button className="text-button" disabled={account.id === currentUserId || savingId === account.id} onClick={() => setPendingAccount(account)}>{t("Delete")}</button>
           </td>
-        </tr>;
+        </tr>
+        {(draft.role === "mentor" || draft.role === "admin") && <tr><td colSpan={6}><fieldset className="mentor-assign"><legend>{t("Can view progress of")}</legend>{members.length === 0 ? <p>{t("No member accounts yet.")}</p> : <><input className="member-filter" value={memberQuery} onChange={(event) => setMemberQuery(event.target.value)} placeholder={t("Filter by name")} /><div>{members.filter((member) => member.fullName.toLowerCase().includes(memberQuery.trim().toLowerCase())).map((member) => <label key={member.id}><input type="checkbox" checked={(draft.memberIds || []).map(Number).includes(member.id)} onChange={(event) => {
+          const currentIds = new Set((draft.memberIds || []).map(Number));
+          if (event.target.checked) currentIds.add(member.id); else currentIds.delete(member.id);
+          setDrafts((current) => ({ ...current, [account.id]: { ...draft, memberIds: [...currentIds] } }));
+        }} />{member.fullName}</label>)}</div></>}</fieldset></td></tr>}
+        </React.Fragment>;
       })}
     </tbody></table></div>
     </>}
@@ -1447,7 +2014,32 @@ function ConfirmDialog({ title, body, busy, onCancel, onConfirm }) {
   </div></div>;
 }
 
+function GalleryViewer({ gallery, setGallery }) {
+  const { t } = useLang();
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === "Escape") setGallery(null);
+      if (event.key === "ArrowLeft" && gallery.photos.length > 1) setGallery((current) => ({ ...current, index: (current.index + current.photos.length - 1) % current.photos.length }));
+      if (event.key === "ArrowRight" && gallery.photos.length > 1) setGallery((current) => ({ ...current, index: (current.index + 1) % current.photos.length }));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [gallery.photos.length, setGallery]);
+  return <div className="modal-backdrop" onClick={() => setGallery(null)}>
+    <div className="photo-viewer" onClick={(event) => event.stopPropagation()}>
+      <button type="button" className="modal-close" onClick={() => setGallery(null)} aria-label={t("Close")}>×</button>
+      <img src={gallery.photos[gallery.index]?.url} alt={gallery.title || ""} />
+      {gallery.photos.length > 1 && <div className="photo-nav"><button type="button" onClick={() => setGallery((current) => ({ ...current, index: (current.index + current.photos.length - 1) % current.photos.length }))}>‹</button><button type="button" onClick={() => setGallery((current) => ({ ...current, index: (current.index + 1) % current.photos.length }))}>›</button></div>}
+    </div>
+  </div>;
+}
+
 function CertificateModal({ certificate, onClose }) {
+  useEffect(() => {
+    const onKey = (event) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const { lang, t, pick } = useLang();
   const [error, setError] = useState("");
   const heading = certificate.certType === "path" ? t("Learning path certificate") : t("Lesson certificate");
@@ -1501,7 +2093,6 @@ function Contact({ noteSeed = "" }) {
     setMailHref(href);
     setCopied(false);
     setCopyHint(false);
-    window.location.href = href;
   };
   const copyDraft = async () => {
     const field = document.getElementById("contact-draft");
@@ -1519,7 +2110,7 @@ function Contact({ noteSeed = "" }) {
   return <div className="page-wrap"><form className="settings-form contact-form" onSubmit={submit}>
     <div className="section-kicker">{t("CONTACT CAFEN")}</div>
     <h1>{lang === "zh" ? <>联系<br /><em>CAFEN。</em></> : <>Contact<br /><em>CAFEN.</em></>}</h1>
-    <p>{t("Tell us what you need.")} {t("A short note is enough. We read every message.")} {t("Please send this to asiacafen@gmail.com.")}</p>
+    <p>{t("Tell us what you need.")} {t("A short note is enough. We read every message.")} {t("Please send this to dannyngtw@gmail.com.")}</p>
     <label htmlFor="contact-name">{t("Name")}</label>
     <input id="contact-name" value={name} onChange={(event) => setName(event.target.value)} required autoComplete="name" />
     <label htmlFor="contact-org">{t("Organisation")}</label>
@@ -1530,7 +2121,7 @@ function Contact({ noteSeed = "" }) {
     <textarea id="contact-note" value={note} onChange={(event) => setNote(event.target.value)} required rows={5} />
     <button className="button button-primary" type="submit">{t("Send message")}</button>
     {draft && <div className="contact-ready" role="status">
-      <p>{t("Sending opens your email app, addressed to asiacafen@gmail.com.")}</p>
+      <p>{t("The letter is ready. Copy it, or open it in your email app.")}</p>
       <a id="contact-send" className="button button-primary" href={mailHref}>{t("Send message")}</a>
       <textarea id="contact-draft" readOnly value={draft} rows={8} aria-label={t("Message to copy")} />
       <button type="button" className="button button-outline" onClick={copyDraft}>{copied ? t("Copied") : t("Copy message")}</button>
@@ -1539,9 +2130,9 @@ function Contact({ noteSeed = "" }) {
   </form></div>;
 }
 
-function Footer({ go }) {
+function Footer({ go, user }) {
   const { t } = useLang();
-  return <footer className="footer"><div className="footer-main"><div className="footer-brand"><img src="/cafen-logo.png" alt="CAFEN logo" /><div><b>CAFEN</b><small>CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</small></div></div><p>{t("Empowering women. Connecting markets. Building the future.")}</p><div className="footer-links"><button onClick={() => go("about")}>{t("About")}</button><button onClick={() => go("heritage")}>{t("Heritage")}</button><button onClick={() => go("academy")}>{t("Academy")}</button><button onClick={() => go("guidance")}>{t("Guidance")}</button><button onClick={() => go("community")}>{t("Community")}</button><button onClick={() => go("contact")}>{t("Contact")}</button><button onClick={() => go("verify")}>{t("Verify certificate")}</button><a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></div></div><div className="footer-bottom"><span>© 2026 CAFEN</span><span>LEARN · CONNECT · GROW</span></div></footer>;
+  return <footer className="footer"><div className="footer-main"><div className="footer-brand"><img src="/favicon.png?v=4" alt="CAFEN logo" /><div><b>CAFEN</b><small>CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</small></div></div><p>{t("Empowering women. Connecting markets. Building the future.")}</p><div className="footer-links">{user && <button onClick={() => go("home")}>{t("Back to the website")}</button>}<button onClick={() => go("about")}>{t("About")}</button><button onClick={() => go("heritage")}>{t("Heritage")}</button><button onClick={() => go("academy")}>{t("Academy")}</button><button onClick={() => go("guidance")}>{t("Guidance")}</button><button onClick={() => go("community")}>{t("Community")}</button><button onClick={() => go("contact")}>{t("Contact")}</button><button onClick={() => go("verify")}>{t("Verify certificate")}</button><a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></div></div><div className="footer-bottom"><span>© 2026 CAFEN</span><span>LEARN · CONNECT · GROW</span></div></footer>;
 }
 
 createRoot(document.getElementById("root")).render(<LanguageProvider><App /></LanguageProvider>);

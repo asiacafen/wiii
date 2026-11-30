@@ -7,6 +7,7 @@ import {
   hashPassword,
   publicUser,
   requireAdmin,
+  requireStaff,
   requireUser,
   setSession
 } from "./auth.js";
@@ -84,8 +85,28 @@ function mapPath(row, user) {
     certificate: certificate
       ? { number: certificate.certificate_number, issuedAt: certificate.issued_at, status: "valid" }
       : null,
-    nextLesson: nextRow ? { title: nextRow.title, titleZh: nextRow.titleZh } : null
+    nextLesson: nextRow ? { title: nextRow.title, titleZh: nextRow.titleZh } : null,
+    reading: readingPlace(user, row.id),
+    lessonText: db.prepare("SELECT title, title_zh FROM lessons WHERE path_id = ?").all(row.id).map((lesson) => `${lesson.title} ${lesson.title_zh}`).join(" ")
   };
+}
+
+function readingPlace(user, pathId) {
+  if (!user) return null;
+  const row = db.prepare(`
+    SELECT lessons.id, lessons.title, lessons.title_zh AS titleZh, lesson_reads.updated_at AS at
+    FROM lesson_reads
+    JOIN lessons ON lessons.id = lesson_reads.lesson_id
+    WHERE lesson_reads.user_id = ? AND lessons.path_id = ?
+      AND (COALESCE(lesson_reads.block_en, 0) > 0 OR COALESCE(lesson_reads.block_zh, 0) > 0)
+      AND NOT EXISTS (
+        SELECT 1 FROM lesson_progress
+        WHERE lesson_progress.lesson_id = lessons.id AND lesson_progress.user_id = ?
+      )
+    ORDER BY lesson_reads.updated_at DESC
+    LIMIT 1
+  `).get(user.id, pathId, user.id);
+  return row ? { id: row.id, title: row.title, titleZh: row.titleZh, at: row.at } : null;
 }
 
 app.get("/api/health", (_req, res) => {
@@ -122,6 +143,8 @@ app.patch("/api/account", requireUser, wrap((req, res) => {
   const country = text(req.body?.country, 40);
   const currentPassword = String(req.body?.currentPassword || "");
   const newPassword = String(req.body?.newPassword || "");
+  const companyName = text(req.body?.companyName, 120);
+  const companyAbout = text(req.body?.companyAbout, 400);
   if (fullName.length < 2) throw new HttpError(400, "Enter your full name as it should appear on a certificate.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Enter a valid email address.");
   if (!isCountry(country)) throw new HttpError(400, "Choose a country.");
@@ -130,27 +153,45 @@ app.patch("/api/account", requireUser, wrap((req, res) => {
   if (newPassword) {
     if (newPassword.length < 8) throw new HttpError(400, "Use a password of at least 8 characters.");
     if (!checkPassword(currentPassword, req.user.password_hash)) throw new HttpError(400, "Current password is incorrect.");
-    db.prepare("UPDATE users SET full_name = ?, email = ?, country = ?, password_hash = ? WHERE id = ?")
-      .run(fullName, email, country, hashPassword(newPassword), req.user.id);
+    db.prepare("UPDATE users SET full_name = ?, email = ?, country = ?, company_name = ?, company_about = ?, password_hash = ? WHERE id = ?")
+      .run(fullName, email, country, companyName, companyAbout, hashPassword(newPassword), req.user.id);
   } else {
-    db.prepare("UPDATE users SET full_name = ?, email = ?, country = ? WHERE id = ?")
-      .run(fullName, email, country, req.user.id);
+    db.prepare("UPDATE users SET full_name = ?, email = ?, country = ?, company_name = ?, company_about = ? WHERE id = ?")
+      .run(fullName, email, country, companyName, companyAbout, req.user.id);
   }
   res.json({ user: publicUser(userById(req.user.id)) });
 }));
 
 app.get("/api/paths", (req, res) => {
-  const rows = db.prepare("SELECT * FROM learning_paths ORDER BY sort_order").all();
+  const rows = db.prepare("SELECT * FROM learning_paths WHERE status IS NULL OR status = 'published' ORDER BY sort_order").all();
   res.json({ paths: rows.map((row) => mapPath(row, req.user)) });
 });
 
+function canManagePath(user, row) {
+  if (!user || !row) return false;
+  if (user.role === "admin") return true;
+  return user.role === "mentor" && String(row.created_by) === String(user.id);
+}
+
+function questionCount(lesson) {
+  if (lesson.kind !== "assessment" || !lesson.quiz_json) return null;
+  try { return JSON.parse(lesson.quiz_json).length; } catch { return null; }
+}
+
 app.get("/api/paths/:id", wrap((req, res) => {
   const row = db.prepare("SELECT * FROM learning_paths WHERE id = ?").get(req.params.id);
-  if (!row) throw new HttpError(404, "Learning path not found.");
+  if (!row || (row.status === "draft" && !canManagePath(req.user, row))) throw new HttpError(404, "Learning path not found.");
   const access = canAccessPath(req.user, row.id);
   const lessons = db.prepare("SELECT * FROM lessons WHERE path_id = ? ORDER BY position").all(row.id).map((lesson) => {
     const progress = req.user
-      ? db.prepare("SELECT quiz_score FROM lesson_progress WHERE user_id = ? AND lesson_id = ?").get(req.user.id, lesson.id)
+      ? db.prepare("SELECT quiz_score, missed_json FROM lesson_progress WHERE user_id = ? AND lesson_id = ?").get(req.user.id, lesson.id)
+      : null;
+    let missed = null;
+    if (progress?.missed_json) {
+      try { missed = JSON.parse(progress.missed_json); } catch { missed = []; }
+    }
+    const read = req.user && !progress
+      ? db.prepare("SELECT block_en, block_zh FROM lesson_reads WHERE user_id = ? AND lesson_id = ?").get(req.user.id, lesson.id)
       : null;
     return {
       id: lesson.id,
@@ -165,16 +206,27 @@ app.get("/api/paths/:id", wrap((req, res) => {
       kind: lesson.kind,
       completed: Boolean(progress),
       score: progress?.quiz_score ?? null,
-      quiz: access && lesson.kind === "assessment" && !progress ? publicQuiz(lesson.quiz_json) : null
+      questionCount: questionCount(lesson),
+      readMark: read ? { en: Number(read.block_en) > 0 ? Number(read.block_en) : null, zh: Number(read.block_zh) > 0 ? Number(read.block_zh) : null } : null,
+      quiz: access && lesson.kind === "assessment" && !progress ? publicQuiz(lesson.quiz_json) : null,
+      review: access && lesson.kind === "assessment" && progress ? {
+        missed: Array.isArray(missed) ? missed : null,
+        questions: (() => { try { return JSON.parse(lesson.quiz_json || "[]").map(({ id, prompt, promptZh, choices, choicesZh, answer }) => ({ id, prompt, promptZh, choices, choicesZh, answer })); } catch { return []; } })()
+      } : null
     };
   });
-  res.json({ path: { ...mapPath(row, req.user), lessons } });
+  const note = req.user
+    ? db.prepare("SELECT body FROM path_notes WHERE user_id = ? AND path_id = ?").get(req.user.id, row.id)
+    : null;
+  res.json({ path: { ...mapPath(row, req.user), lessons, note: note?.body || "" } });
 }));
 
 app.post("/api/paths/:pathId/lessons/:lessonId/complete", requireUser, wrap((req, res) => {
   const lesson = db.prepare("SELECT * FROM lessons WHERE id = ? AND path_id = ?").get(req.params.lessonId, req.params.pathId);
   if (!lesson) throw new HttpError(404, "Lesson not found.");
   if (!canAccessPath(req.user, lesson.path_id)) throw new HttpError(403, "This path is not included in your membership yet.");
+  const pathRow = db.prepare("SELECT status FROM learning_paths WHERE id = ?").get(lesson.path_id);
+  if (pathRow?.status === "draft") throw new HttpError(403, "This course is not published yet.");
 
   if (lesson.kind === "assessment") {
     const result = gradeQuiz(lesson.quiz_json, req.body?.answers || {});
@@ -182,11 +234,15 @@ app.post("/api/paths/:pathId/lessons/:lessonId/complete", requireUser, wrap((req
       return res.json({ completed: false, passed: false, score: result.score, correct: result.correct, total: result.total, missed: result.missed });
     }
     db.prepare(`
-      INSERT INTO lesson_progress (user_id, lesson_id, quiz_score, completed_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(user_id, lesson_id) DO UPDATE SET quiz_score = excluded.quiz_score, completed_at = excluded.completed_at
-    `).run(req.user.id, lesson.id, result.score, new Date().toISOString());
-    return res.json({ completed: true, passed: true, score: result.score });
+      INSERT INTO lesson_progress (user_id, lesson_id, quiz_score, completed_at, missed_json)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, lesson_id) DO UPDATE SET
+        quiz_score = excluded.quiz_score,
+        completed_at = excluded.completed_at,
+        missed_json = excluded.missed_json
+    `).run(req.user.id, lesson.id, result.score, new Date().toISOString(), JSON.stringify(result.missed));
+    db.prepare("DELETE FROM lesson_reads WHERE user_id = ? AND lesson_id = ?").run(req.user.id, lesson.id);
+    return res.json({ completed: true, passed: true, score: result.score, correct: result.correct, total: result.total });
   }
 
   db.prepare(`
@@ -194,22 +250,79 @@ app.post("/api/paths/:pathId/lessons/:lessonId/complete", requireUser, wrap((req
     VALUES (?, ?, NULL, ?)
     ON CONFLICT(user_id, lesson_id) DO NOTHING
   `).run(req.user.id, lesson.id, new Date().toISOString());
+  db.prepare("DELETE FROM lesson_reads WHERE user_id = ? AND lesson_id = ?").run(req.user.id, lesson.id);
   res.json({ completed: true, passed: true });
 }));
 
+app.put("/api/paths/:id/note", requireUser, wrap((req, res) => {
+  const row = db.prepare("SELECT id, status, created_by FROM learning_paths WHERE id = ?").get(req.params.id);
+  if (!row || (row.status === "draft" && !canManagePath(req.user, row))) throw new HttpError(404, "Learning path not found.");
+  if (!canAccessPath(req.user, row.id)) throw new HttpError(403, "This path is not included in your membership yet.");
+  const body = text(req.body?.body, 8000);
+  db.prepare(`
+    INSERT INTO path_notes (user_id, path_id, body, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(user_id, path_id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at
+  `).run(req.user.id, row.id, body, new Date().toISOString());
+  res.json({ note: body });
+}));
+
+app.put("/api/paths/:pathId/lessons/:lessonId/mark", requireUser, wrap((req, res) => {
+  const lesson = db.prepare("SELECT id, kind, path_id FROM lessons WHERE id = ? AND path_id = ?").get(req.params.lessonId, req.params.pathId);
+  if (!lesson) throw new HttpError(404, "Lesson not found.");
+  if (!canAccessPath(req.user, lesson.path_id)) throw new HttpError(403, "This path is not included in your membership yet.");
+  if (lesson.kind === "assessment") return res.json({ ok: true, block: null });
+  const done = db.prepare("SELECT 1 AS ok FROM lesson_progress WHERE user_id = ? AND lesson_id = ?").get(req.user.id, lesson.id);
+  if (done) {
+    db.prepare("DELETE FROM lesson_reads WHERE user_id = ? AND lesson_id = ?").run(req.user.id, lesson.id);
+    return res.json({ ok: true, block: null });
+  }
+  const block = Math.max(0, Math.floor(Number(req.body?.block) || 0));
+  const lang = req.body?.lang === "zh" ? "zh" : "en";
+  if (block < 1) return res.json({ ok: true, block: null });
+  const now = new Date().toISOString();
+  if (lang === "zh") {
+    db.prepare(`
+      INSERT INTO lesson_reads (user_id, lesson_id, block_index, block_zh, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, lesson_id) DO UPDATE SET
+        block_zh = MAX(COALESCE(lesson_reads.block_zh, 0), excluded.block_zh),
+        updated_at = excluded.updated_at
+    `).run(req.user.id, lesson.id, block, block, now);
+  } else {
+    db.prepare(`
+      INSERT INTO lesson_reads (user_id, lesson_id, block_index, block_en, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, lesson_id) DO UPDATE SET
+        block_en = MAX(COALESCE(lesson_reads.block_en, 0), excluded.block_en),
+        updated_at = excluded.updated_at
+    `).run(req.user.id, lesson.id, block, block, now);
+  }
+  const saved = db.prepare("SELECT block_en, block_zh FROM lesson_reads WHERE user_id = ? AND lesson_id = ?").get(req.user.id, lesson.id);
+  res.json({ ok: true, block: lang === "zh" ? saved?.block_zh : saved?.block_en });
+}));
+
 app.get("/api/guidance", (req, res) => {
-  const open = canReadGuides(req.user);
-  const guides = db.prepare("SELECT * FROM guides ORDER BY sort_order").all().map((guide) => ({
-    id: guide.id,
-    tag: guide.tag,
-    title: guide.title,
-    titleZh: guide.title_zh,
-    summary: guide.summary,
-    summaryZh: guide.summary_zh,
-    body: open ? guide.body : null,
-    bodyZh: open ? guide.body_zh : null,
-    locked: !open
-  }));
+  const memberOpen = canReadGuides(req.user);
+  const staff = req.user?.role === "mentor" || req.user?.role === "admin";
+  const guides = db.prepare("SELECT * FROM guides ORDER BY sort_order").all()
+    .filter((guide) => (guide.audience || "member") !== "mentor" || staff)
+    .map((guide) => {
+      const audience = guide.audience || "member";
+      const open = staff || (audience !== "mentor" && (guide.id === "using-cafen" ? Boolean(req.user) : memberOpen));
+      return {
+        id: guide.id,
+        tag: guide.tag,
+        audience,
+        title: guide.title,
+        titleZh: guide.title_zh,
+        summary: guide.summary,
+        summaryZh: guide.summary_zh,
+        body: open ? guide.body : null,
+        bodyZh: open ? guide.body_zh : null,
+        locked: !open
+      };
+    });
   res.json({ guides });
 });
 
@@ -295,18 +408,28 @@ app.get("/api/community", (req, res) => {
     premiumOnly: Boolean(event.premium_only),
     locked: Boolean(event.premium_only) && !premium
   }));
-  if (!req.user) return res.json({ members: [], events });
+  if (!req.user) return res.json({ members: [], events, introduction: null });
   const members = db.prepare(`
-    SELECT id, company_name, company_about
+    SELECT users.id, users.company_name, users.company_about, users.country,
+           introductions.headline, introductions.looking_for
     FROM users
-    WHERE role = 'member' AND company_name IS NOT NULL AND trim(company_name) != ''
-    ORDER BY company_name COLLATE NOCASE
+    LEFT JOIN introductions ON introductions.user_id = users.id
+    WHERE users.role = 'member'
+      AND (
+        (users.company_name IS NOT NULL AND trim(users.company_name) != '')
+        OR (introductions.headline IS NOT NULL AND trim(introductions.headline) != '')
+      )
+    ORDER BY users.company_name COLLATE NOCASE
   `).all().map((member) => ({
     id: member.id,
-    companyName: member.company_name,
-    companyAbout: member.company_about || ""
+    companyName: member.company_name || "",
+    companyAbout: member.company_about || "",
+    country: member.country || "",
+    headline: member.headline || "",
+    lookingFor: member.looking_for || ""
   }));
-  res.json({ members, events });
+  const introduction = db.prepare("SELECT headline, looking_for AS lookingFor FROM introductions WHERE user_id = ?").get(req.user.id) || null;
+  res.json({ members, events, introduction });
 });
 
 app.post("/api/community/introduction", requireUser, wrap((req, res) => {
@@ -323,7 +446,21 @@ app.post("/api/community/introduction", requireUser, wrap((req, res) => {
 }));
 
 const MEMBERSHIP_TIERS = ["free", "basic", "professional", "premium"];
-const ACCOUNT_ROLES = ["member", "admin"];
+const ACCOUNT_ROLES = ["member", "mentor", "admin"];
+
+function memberIdsFor(mentorId) {
+  return db.prepare("SELECT member_id FROM mentor_members WHERE mentor_id = ? ORDER BY member_id").all(mentorId).map((row) => row.member_id);
+}
+
+function saveMentorMembers(mentorId, memberIds) {
+  const ids = [...new Set((Array.isArray(memberIds) ? memberIds : []).map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0 && id !== mentorId))];
+  const allowed = ids.length
+    ? new Set(db.prepare(`SELECT id FROM users WHERE role = 'member' AND id IN (${ids.map(() => "?").join(",")})`).all(...ids).map((row) => row.id))
+    : new Set();
+  db.prepare("DELETE FROM mentor_members WHERE mentor_id = ?").run(mentorId);
+  const insert = db.prepare("INSERT INTO mentor_members (mentor_id, member_id) VALUES (?, ?)");
+  for (const id of ids) if (allowed.has(id)) insert.run(mentorId, id);
+}
 
 function presentAccount(row) {
   return {
@@ -335,6 +472,7 @@ function presentAccount(row) {
     companyAbout: row.company_about || "",
     membershipTier: row.membership_tier,
     role: row.role,
+    memberIds: row.role === "mentor" || row.role === "admin" ? memberIdsFor(row.id) : [],
     createdAt: row.created_at
   };
 }
@@ -407,7 +545,12 @@ app.patch("/api/admin/users/:id", requireAdmin, wrap((req, res) => {
     const others = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND id != ?").get(account.id).n;
     if (!others) throw new HttpError(400, "Keep at least one admin account.");
   }
-  db.prepare("UPDATE users SET membership_tier = ?, role = ?, company_name = ?, company_about = ? WHERE id = ?").run(membershipTier, role, companyName, companyAbout, account.id);
+  transaction(() => {
+    db.prepare("UPDATE users SET membership_tier = ?, role = ?, company_name = ?, company_about = ? WHERE id = ?").run(membershipTier, role, companyName, companyAbout, account.id);
+    if ((role === "mentor" || role === "admin") && Array.isArray(req.body?.memberIds)) saveMentorMembers(account.id, req.body.memberIds);
+    if (role !== "mentor" && role !== "admin") db.prepare("DELETE FROM mentor_members WHERE mentor_id = ?").run(account.id);
+    if (role !== "member") db.prepare("DELETE FROM mentor_members WHERE member_id = ?").run(account.id);
+  });
   res.json({ user: presentAccount(userById(account.id)) });
 }));
 
@@ -488,6 +631,8 @@ function presentAdminPath(row) {
     description: row.description,
     descriptionZh: row.description_zh || "",
     duration: row.duration,
+    status: row.status === "draft" ? "draft" : "published",
+    createdBy: row.created_by ? Number(row.created_by) : null,
     lessons
   };
 }
@@ -586,7 +731,7 @@ function removePath(id) {
   db.prepare("DELETE FROM learning_paths WHERE id = ?").run(id);
 }
 
-app.post("/api/admin/media", requireAdmin, express.raw({ type: () => true, limit: "80mb" }), wrap((req, res) => {
+app.post("/api/admin/media", requireStaff, express.raw({ type: () => true, limit: "80mb" }), wrap((req, res) => {
   let original = "";
   try { original = decodeURIComponent(String(req.get("x-filename") || "")); } catch { original = ""; }
   const saved = saveUpload(req.body, original);
@@ -602,38 +747,48 @@ app.get("/media/:filename", (req, res) => {
   res.sendFile(file);
 });
 
-app.get("/api/admin/paths", requireAdmin, (_req, res) => {
-  const rows = db.prepare("SELECT * FROM learning_paths ORDER BY sort_order, id").all();
+function pathStatus(body) {
+  return body?.status === "published" ? "published" : "draft";
+}
+
+app.get("/api/admin/paths", requireStaff, (req, res) => {
+  const own = req.user.role !== "admin" || req.query.scope === "own";
+  const rows = own
+    ? db.prepare("SELECT * FROM learning_paths WHERE created_by = ? ORDER BY sort_order, id").all(String(req.user.id))
+    : db.prepare("SELECT * FROM learning_paths ORDER BY sort_order, id").all();
   res.json({ paths: rows.map(presentAdminPath) });
 });
 
-app.post("/api/admin/paths", requireAdmin, wrap((req, res) => {
+app.post("/api/admin/paths", requireStaff, wrap((req, res) => {
   const fields = pathFields(req.body);
   const id = uniquePathId(fields.title);
+  const status = pathStatus(req.body);
   const sortOrder = (db.prepare("SELECT COALESCE(MAX(sort_order), 0) AS n FROM learning_paths").get().n || 0) + 1;
   const prefix = slugId(fields.title, "CP").replace(/-/g, "").slice(0, 4) || "CP";
   transaction(() => {
     db.prepare(`
-      INSERT INTO learning_paths (id, number, category, level, title, title_zh, description, description_zh, color, icon, cert_prefix, duration, sort_order)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'blue', 'sparkles', ?, ?, ?)
-    `).run(id, String(sortOrder).padStart(2, "0"), fields.category, fields.level, fields.title, fields.titleZh, fields.description, fields.descriptionZh, prefix, fields.duration || `${(req.body?.lessons || []).length} lessons`, sortOrder);
+      INSERT INTO learning_paths (id, number, category, level, title, title_zh, description, description_zh, color, icon, cert_prefix, duration, sort_order, status, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'blue', 'sparkles', ?, ?, ?, ?, ?)
+    `).run(id, String(sortOrder).padStart(2, "0"), fields.category, fields.level, fields.title, fields.titleZh, fields.description, fields.descriptionZh, prefix, fields.duration || `${(req.body?.lessons || []).length} lessons`, sortOrder, status, String(req.user.id));
     saveLessons(id, req.body?.lessons);
   });
   const row = db.prepare("SELECT * FROM learning_paths WHERE id = ?").get(id);
   res.status(201).json({ path: presentAdminPath(row) });
 }));
 
-app.patch("/api/admin/paths/:id", requireAdmin, wrap((req, res) => {
+app.patch("/api/admin/paths/:id", requireStaff, wrap((req, res) => {
   const existing = db.prepare("SELECT * FROM learning_paths WHERE id = ?").get(req.params.id);
   if (!existing) throw new HttpError(404, "Learning path not found.");
+  if (!canManagePath(req.user, existing)) throw new HttpError(403, "You can only edit a course you created.");
   const fields = pathFields(req.body, existing);
+  const status = pathStatus(req.body);
   const beforeMedia = mediaNamesFor(existing.id);
   transaction(() => {
     db.prepare(`
       UPDATE learning_paths
-      SET category = ?, level = ?, title = ?, title_zh = ?, description = ?, description_zh = ?, duration = ?
+      SET category = ?, level = ?, title = ?, title_zh = ?, description = ?, description_zh = ?, duration = ?, status = ?
       WHERE id = ?
-    `).run(fields.category, fields.level, fields.title, fields.titleZh, fields.description, fields.descriptionZh, fields.duration || existing.duration, existing.id);
+    `).run(fields.category, fields.level, fields.title, fields.titleZh, fields.description, fields.descriptionZh, fields.duration || existing.duration, status, existing.id);
     if (Array.isArray(req.body?.lessons)) saveLessons(existing.id, req.body.lessons);
   });
   releaseDropped(beforeMedia, mediaNamesFor(existing.id));
@@ -705,9 +860,10 @@ app.delete("/api/admin/heritage/:id", requireAdmin, wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-app.delete("/api/admin/paths/:id", requireAdmin, wrap((req, res) => {
+app.delete("/api/admin/paths/:id", requireStaff, wrap((req, res) => {
   const existing = db.prepare("SELECT * FROM learning_paths WHERE id = ?").get(req.params.id);
   if (!existing) throw new HttpError(404, "Learning path not found.");
+  if (!canManagePath(req.user, existing)) throw new HttpError(403, "You can only edit a course you created.");
   const beforeMedia = mediaNamesFor(existing.id);
   transaction(() => removePath(existing.id));
   releaseDropped(beforeMedia, []);
@@ -777,6 +933,60 @@ app.post("/api/admin/certificates/:number/revoke", requireAdmin, wrap((req, res)
 
 app.post("/api/admin/certificates/:number/restore", requireAdmin, wrap((req, res) => {
   res.json({ certificate: restoreCertificate(req.params.number) });
+}));
+
+app.get("/api/mentor/progress", requireStaff, wrap((req, res) => {
+  if (req.user.role !== "mentor" && req.user.role !== "admin") throw new HttpError(403, "Admin access is required.");
+  const people = db.prepare(`
+    SELECT users.id, users.full_name, users.country
+    FROM mentor_members
+    JOIN users ON users.id = mentor_members.member_id
+    WHERE mentor_members.mentor_id = ?
+    ORDER BY users.full_name COLLATE NOCASE
+  `).all(req.user.id);
+  const courses = db.prepare("SELECT * FROM learning_paths ORDER BY sort_order, id").all();
+  const members = people.map((person) => {
+    const paths = courses.flatMap((course) => {
+      const mine = String(course.created_by) === String(req.user.id);
+      const lessons = db.prepare(`
+        SELECT lessons.id, lessons.title, lessons.title_zh, lessons.kind, lesson_progress.quiz_score, lesson_progress.completed_at,
+               lesson_reads.block_en, lesson_reads.block_zh
+        FROM lessons
+        LEFT JOIN lesson_progress ON lesson_progress.lesson_id = lessons.id AND lesson_progress.user_id = ?
+        LEFT JOIN lesson_reads ON lesson_reads.lesson_id = lessons.id AND lesson_reads.user_id = ?
+        WHERE lessons.path_id = ?
+        ORDER BY lessons.position
+      `).all(person.id, person.id, course.id);
+      const completed = lessons.filter((lesson) => lesson.completed_at).length;
+      const stopped = lessons.some((lesson) => !lesson.completed_at && (Number(lesson.block_en) > 0 || Number(lesson.block_zh) > 0));
+      const certificate = db.prepare(`
+        SELECT certificate_number, revoked_at FROM certificates
+        WHERE user_id = ? AND path_id = ? AND cert_type = 'path'
+        ORDER BY issued_at DESC LIMIT 1
+      `).get(person.id, course.id);
+      if (!mine && completed === 0 && !certificate && !stopped) return [];
+      if (!mine && course.status === "draft") return [];
+      return [{
+        id: course.id,
+        title: course.title,
+        titleZh: course.title_zh,
+        status: course.status === "draft" ? "draft" : "published",
+        lessonCount: lessons.length,
+        completedCount: completed,
+        lessons: lessons.map((lesson) => ({
+          id: lesson.id,
+          title: lesson.title,
+          titleZh: lesson.title_zh,
+          completed: Boolean(lesson.completed_at),
+          score: lesson.kind === "assessment" && lesson.quiz_score != null ? lesson.quiz_score : null,
+          stopped: !lesson.completed_at && (Number(lesson.block_en) > 0 || Number(lesson.block_zh) > 0)
+        })),
+        certificate: certificate ? { number: certificate.certificate_number, status: certificate.revoked_at ? "revoked" : "valid" } : null
+      }];
+    });
+    return { id: person.id, fullName: person.full_name, country: person.country, paths };
+  });
+  res.json({ members });
 }));
 
 app.use("/api", (req, res) => {

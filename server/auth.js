@@ -27,7 +27,9 @@ export function publicUser(row) {
     fullName: row.full_name,
     country: row.country,
     membershipTier: row.membership_tier,
-    role: row.role
+    role: row.role,
+    companyName: row.company_name || "",
+    companyAbout: row.company_about || ""
   };
 }
 
@@ -57,6 +59,11 @@ export function requireUser(req, _res, next) {
 
 export function requireAdmin(req, _res, next) {
   if (!req.user || req.user.role !== "admin") return next(new HttpError(403, "Admin access is required."));
+  next();
+}
+
+export function requireStaff(req, _res, next) {
+  if (!req.user || (req.user.role !== "admin" && req.user.role !== "mentor")) return next(new HttpError(403, "Admin access is required."));
   next();
 }
 

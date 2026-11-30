@@ -101,6 +101,14 @@ db.exec(`
     sort_order INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS path_notes (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    path_id TEXT NOT NULL REFERENCES learning_paths(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, path_id)
+  );
+
   CREATE TABLE IF NOT EXISTS lesson_progress (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     lesson_id TEXT NOT NULL REFERENCES lessons(id),
@@ -262,6 +270,7 @@ function seedCatalog() {
   ensureColumn("lessons", "media_json");
   ensureColumn("guides", "summary_zh");
   ensureColumn("guides", "body_zh");
+  ensureColumn("guides", "audience");
   ensureColumn("plans", "name_zh");
   ensureColumn("plans", "description_zh");
   ensureColumn("plans", "features_zh_json");
@@ -269,6 +278,30 @@ function seedCatalog() {
   ensureColumn("events", "location_zh");
   ensureColumn("users", "company_name");
   ensureColumn("users", "company_about");
+  ensureColumn("learning_paths", "status");
+  ensureColumn("learning_paths", "created_by");
+  ensureColumn("lesson_progress", "missed_json");
+  db.exec("UPDATE learning_paths SET status = 'published' WHERE status IS NULL OR status = ''");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS lesson_reads (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+      block_index INTEGER NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, lesson_id)
+    )
+  `);
+  const readColumns = db.prepare("PRAGMA table_info(lesson_reads)").all();
+  if (!readColumns.some((item) => item.name === "block_en")) db.exec("ALTER TABLE lesson_reads ADD COLUMN block_en INTEGER");
+  if (!readColumns.some((item) => item.name === "block_zh")) db.exec("ALTER TABLE lesson_reads ADD COLUMN block_zh INTEGER");
+  db.exec("UPDATE lesson_reads SET block_en = block_index WHERE block_en IS NULL AND block_index > 0");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS mentor_members (
+      mentor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      PRIMARY KEY (mentor_id, member_id)
+    )
+  `);
   seedHeritage();
 
   const upsertPath = db.prepare(`
@@ -289,12 +322,13 @@ function seedCatalog() {
       body = excluded.body, body_zh = excluded.body_zh, kind = excluded.kind, quiz_json = excluded.quiz_json
   `);
   const upsertGuide = db.prepare(`
-    INSERT INTO guides (id, tag, title, title_zh, summary, summary_zh, body, body_zh, sort_order)
-    VALUES (@id, @tag, @title, @titleZh, @summary, @summaryZh, @body, @bodyZh, @sortOrder)
+    INSERT INTO guides (id, tag, title, title_zh, summary, summary_zh, body, body_zh, sort_order, audience)
+    VALUES (@id, @tag, @title, @titleZh, @summary, @summaryZh, @body, @bodyZh, @sortOrder, @audience)
     ON CONFLICT(id) DO UPDATE SET
       tag = excluded.tag, title = excluded.title, title_zh = excluded.title_zh,
       summary = excluded.summary, summary_zh = excluded.summary_zh,
-      body = excluded.body, body_zh = excluded.body_zh, sort_order = excluded.sort_order
+      body = excluded.body, body_zh = excluded.body_zh, sort_order = excluded.sort_order,
+      audience = excluded.audience
   `);
   const upsertPlan = db.prepare(`
     INSERT INTO plans (code, name, name_zh, description, description_zh, price_cents, currency, tier, includes_certificates, features_json, features_zh_json, sort_order)
@@ -314,42 +348,60 @@ function seedCatalog() {
       summary_zh = excluded.summary_zh, premium_only = excluded.premium_only, sort_order = excluded.sort_order
   `);
 
+  const insertCatalogPath = (pathRow) => {
+    upsertPath.run({
+      id: pathRow.id,
+      number: pathRow.number,
+      category: pathRow.category,
+      level: pathRow.level,
+      title: pathRow.title,
+      titleZh: pathRow.titleZh,
+      description: pathRow.description,
+      descriptionZh: pathZh[pathRow.id] || pathRow.description,
+      color: pathRow.color,
+      icon: pathRow.icon,
+      certPrefix: pathRow.certPrefix,
+      duration: pathRow.duration,
+      sortOrder: pathRow.sortOrder
+    });
+    pathRow.lessons.forEach((lesson, position) => {
+      upsertLesson.run({
+        id: lesson.id,
+        pathId: pathRow.id,
+        position,
+        title: lesson.title,
+        titleZh: lesson.titleZh,
+        summary: lesson.summary,
+        summaryZh: lessonZh[lesson.id]?.summary || lesson.summary,
+        body: lesson.body,
+        bodyZh: lessonZh[lesson.id]?.body || lesson.body,
+        kind: lesson.kind,
+        quizJson: quizPayload(lesson)
+      });
+    });
+  };
+
   transaction(() => {
     if (!pathsSeeded) {
-    for (const pathRow of paths) {
-      upsertPath.run({
-        id: pathRow.id,
-        number: pathRow.number,
-        category: pathRow.category,
-        level: pathRow.level,
-        title: pathRow.title,
-        titleZh: pathRow.titleZh,
-        description: pathRow.description,
-        descriptionZh: pathZh[pathRow.id] || pathRow.description,
-        color: pathRow.color,
-        icon: pathRow.icon,
-        certPrefix: pathRow.certPrefix,
-        duration: pathRow.duration,
-        sortOrder: pathRow.sortOrder
-      });
-      pathRow.lessons.forEach((lesson, position) => {
-        upsertLesson.run({
-          id: lesson.id,
-          pathId: pathRow.id,
-          position,
-          title: lesson.title,
-          titleZh: lesson.titleZh,
-          summary: lesson.summary,
-          summaryZh: lessonZh[lesson.id]?.summary || lesson.summary,
-          body: lesson.body,
-          bodyZh: lessonZh[lesson.id]?.body || lesson.body,
-          kind: lesson.kind,
-          quizJson: quizPayload(lesson)
-        });
-      });
-    }
+    for (const pathRow of paths) insertCatalogPath(pathRow);
     db.prepare("INSERT INTO app_flags (key, value) VALUES ('paths_seeded', '1')").run();
     }
+    for (const pathRow of paths) {
+      const exists = db.prepare("SELECT 1 AS ok FROM learning_paths WHERE id = ?").get(pathRow.id);
+      if (!exists) insertCatalogPath(pathRow);
+    }
+    const curriculumRevision = db.prepare("SELECT value FROM app_flags WHERE key = 'curriculum_20261130'").get();
+    if (!curriculumRevision) {
+      for (const id of ["AI-FOUNDATION", "DIGITAL-BIZ", "BIZ-GROWTH", "CHINA-ASEAN", "AI-CREATIVE", "DIGITAL-TRUST"]) {
+        const pathRow = paths.find((item) => item.id === id);
+        if (pathRow) insertCatalogPath(pathRow);
+      }
+      db.prepare("INSERT INTO app_flags (key, value) VALUES ('curriculum_20261130', '1')").run();
+    }
+    db.exec("UPDATE learning_paths SET status = 'published' WHERE id IN ('DIGITAL-TRUST', 'PRODUCT-MARKET') AND (status IS NULL OR status = '')");
+    db.prepare("UPDATE learning_paths SET number = '06', sort_order = 6 WHERE id = 'SHARP-READING'").run();
+    db.prepare("UPDATE learning_paths SET number = '07', sort_order = 7 WHERE id = 'DIGITAL-TRUST'").run();
+    db.prepare("UPDATE learning_paths SET number = '08', sort_order = 8 WHERE id = 'PRODUCT-MARKET'").run();
     for (const guide of guides) {
       upsertGuide.run({
         id: guide.id,
@@ -360,7 +412,8 @@ function seedCatalog() {
         summaryZh: guideZh[guide.id]?.summary || guide.summary,
         body: guide.body,
         bodyZh: guideZh[guide.id]?.body || guide.body,
-        sortOrder: guide.sortOrder
+        sortOrder: guide.sortOrder,
+        audience: guide.audience || "member"
       });
     }
     for (const plan of plans) {
