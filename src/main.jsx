@@ -18,14 +18,84 @@ const CONTACT_EMAIL = "dannyngtw@gmail.com";
 const JOIN_CLOSES_AT = "2026-12-30T23:59:00+08:00";
 const PARTNERS = [
   { name: "Guangdong Women Polytechnic", nameZh: "广东女子职业技术学院", src: "/partners/gdwp.png" },
-  { name: "APR Electronic Services", src: "/partners/apr.jpg" },
+  { name: "APR Electronic Services Sdn Bhd", src: "/partners/apr.jpg" },
   { name: "Lingnan Artisan Polytechnic", nameZh: "岭南工匠学院", src: "/partners/lingnan-seal.png" },
-  { name: "Branding Association of Malaysia", src: "/partners/bam.jpg" },
-  { name: "International Women's Federation of Commerce and Industry", src: "/partners/iwfci.png" },
-  { name: "Corporate Sustainability and Up Fashion Network", src: "/partners/csun.png?v=1" },
+  { name: "Branding Association of Malaysia", nameZh: "马来西亚品牌协会", src: "/partners/bam.jpg" },
+  { name: "International Women's Federation of Commerce and Industry", nameZh: "国际妇女商业与工业联合会", src: "/partners/iwfci.png" },
+  { name: "Association of Corporate Sustainability and Upcycling Network", nameZh: "企业可持续与升级再造网络协会", src: "/partners/csun.png?v=1" },
   { name: "TAR UMT SME Centre", src: "/partners/sme-centre.png" },
   { name: "New Era University College", nameZh: "新纪元大学学院", src: "/partners/new-era.jpg" },
-  { name: "E3 Network", src: "/partners/e3.png?v=1" }
+  { name: "E3 Malaysia", src: "/partners/e3.png?v=1" }
+];
+const PARTNER_CHAPTERS = [
+  {
+    id: "apr",
+    title: "APR Electronic Services Sdn Bhd",
+    src: "/partners/apr.jpg",
+    paragraphs: [
+      ["Don't just learn about digital transformation. Equip your business for it.", "不要只是了解数字化转型。要让你的生意真正用得上。"],
+      ["Every day, competitors are automating, digitising, and reaching customers you haven't met yet. The businesses that win are not the ones that wait to feel ready. They are the ones that act while the opportunity is open.", "每一天，竞争对手都在自动化、数字化，并接触到你还没见过的客户。赢的不是那些等到自己觉得准备好的人。赢的是那些在机会还开着的时候就行动的人。"],
+      ["Through our collaboration with APR Electronic Services Sdn Bhd, CAFEN gives Malaysian women entrepreneurs a real competitive edge. This partnership is built around practical, hands-on workshops and international trips, including our programme in Guangzhou, where you will see digital transformation at work and leave with solutions you can apply to your own business.", "通过与 APR Electronic Services Sdn Bhd 的合作，CAFEN 让马来西亚女性创业者拿到真正的竞争优势。这项合作围绕实操工作坊和国际行程展开，包括我们在广州的项目。你将看见数字化转型如何运作，并带走可以立刻用在自己生意上的办法。"],
+      ["As a CAFEN member, you unlock an exclusive 20% discount on high-impact workshops and international trips. That means you can upgrade your digital infrastructure and sharpen your skills while keeping costs under control. Every ringgit saved on training is a ringgit you can reinvest in growth.", "成为 CAFEN 会员，即可解锁高影响力工作坊和国际行程的专属八折。你可以升级数字基础设施、磨练技能，同时把成本控住。培训上省下的每一令吉，都可以再投回增长。"],
+      ["This is your chance to implement industry-ready solutions, expand your global reach, and do it all with significant savings. CAFEN members are already using their 20% discount to upgrade their digital infrastructure and skills, while those outside the network pay full price for the same workshops and trips. Every programme you attend without membership is a saving you cannot claim back.", "这是你落地行业级方案、把生意做到更远的机会，而且能省下一大笔。CAFEN 会员已经在用这八折升级数字基础设施和技能，网络之外的人参加同样的工作坊和行程则要付全价。每一次不以会员身份参加项目，都是一笔无法追回的节省。"],
+      ["The tools are ready. The discount is waiting. The only missing piece is you.", "工具已经备好。折扣正在等你。缺的只有你。"]
+    ]
+  },
+  {
+    id: "sustainability",
+    title: "Association of Corporate Sustainability and Upcycling Network",
+    titleZh: "企业可持续与升级再造网络协会",
+    src: "/partners/csun.png?v=1",
+    paragraphs: [
+      ["Build a future-ready, eco-conscious business without stretching your budget.", "建立一家面向未来、有生态意识的企业，而不必把预算拉满。"],
+      ["Customers, partners, and markets are changing. More and more consumers choose brands that respect people and the planet, and businesses that adapt early are the ones that earn their loyalty. Sustainability is no longer a \"nice to have.\" It is a growth strategy.", "客户、伙伴和市场都在变。越来越多的消费者选择尊重人和地球的品牌，早点适应的企业才会赢得他们的忠诚。可持续不再是「有了更好」。它是增长策略。"],
+      ["Through our partnership with the Association of Corporate Sustainability and Upcycling Network, CAFEN members enjoy an exclusive 20% discount on all future workshops and retreats. You will gain practical skills to reduce waste, upcycle resources, and open the door to the fast-growing eco-conscious market.", "通过与企业可持续与升级再造网络协会的合作，CAFEN 会员可享未来所有工作坊和退修营的专属八折。你将学到减少浪费、把资源升级再造的实操技能，并打开快速增长的生态消费市场。"],
+      ["You do not have to choose between doing good and doing well. Sustainable growth is smart, it is profitable, and with CAFEN membership, it is affordable. While other businesses wait, CAFEN members are already learning to cut waste, upcycle resources, and win over eco-conscious customers, at 20% less. The longer you wait, the more future workshops and retreats you will pay full price for.", "你不必在做好事和把生意做好之间二选一。可持续的增长是聪明的，也是能赚钱的；有了 CAFEN 会员，它也负担得起。别人还在等的时候，CAFEN 会员已经在以八折学习减少浪费、升级再造资源，并赢得有生态意识的客户。你等得越久，以后就要为越多的工作坊和退修营付全价。"],
+      ["Lead the change your industry is moving toward. Start with a membership that pays you back.", "去引领你的行业正在走向的变化。从一份会回馈你的会员身份开始。"]
+    ]
+  },
+  {
+    id: "e3",
+    title: "E3 Malaysia (Entrepreneurs Empowering Entrepreneurs)",
+    titleZh: "E3 Malaysia（创业者成就创业者）",
+    src: "/partners/e3.png?v=1",
+    paragraphs: [
+      ["Accelerate your growth with premium mentorship at a price that delivers real value.", "用真正有价值的价格，以高阶指导加快你的成长。"],
+      ["Scaling a business across Asia is difficult to do alone. The right guidance at the right moment can save you years of trial and error, and it can turn a promising idea into a thriving enterprise.", "要把生意做到亚洲各地，一个人很难。在对的时刻得到对的指引，可以省下多年的试错，也可以把一个有希望的想法变成一家兴旺的企业。"],
+      ["CAFEN partners with E3 Malaysia to give you the toolkit you need to scale. This partnership offers hands-on mentorship and market access for startups and SMEs, supported by expert guidance and business health checks that show you where your business stands and where it can go next.", "CAFEN 与 E3 Malaysia 合作，给你扩大规模所需要的一套方法。这项合作为初创企业和中小企业提供实操指导和市场通道，并有专家指引和企业体检，让你看清生意现在站在哪里、下一步可以去哪里。"],
+      ["When you join CAFEN, you secure an exclusive 20% discount on high-impact workshops, international delegations, and trips. You get affordable access to the mentors, training, and market connections that can propel your enterprise further and faster, at a fraction of the cost.", "加入 CAFEN，即可锁定高影响力工作坊、国际代表团和行程的专属八折。你能以低得多的成本，接触到导师、培训和市场关系，让企业走得更远、更快。"],
+      ["Other founders in the network are already receiving mentorship, business health checks, and market access at 20% less. Every workshop or trip you book without membership is a chance to learn faster that you either pay more for or miss entirely.", "网络里的其他创始人已经在以八折获得指导、企业体检和市场通道。每一次不以会员身份报名的工作坊或行程，都是一次要么多付钱、要么完全错过的更快学习的机会。"],
+      ["Your business deserves more than guesswork. Give it expert guidance and a clear path to scale.", "你的生意值得的不只是猜测。给它专家指引，和一条清楚的扩大路径。"]
+    ]
+  },
+  {
+    id: "iwfci",
+    title: "IWFCI Malaysia",
+    titleZh: "IWFCI Malaysia（国际妇女商业与工业联合会）",
+    src: "/partners/iwfci.png",
+    paragraphs: [
+      ["Your next major breakthrough depends on who you know.", "你的下一个重大突破，取决于你认识谁。"],
+      ["Behind every successful business is a network that opened the right door at the right time. Great products matter, but relationships are what carry them across borders.", "每一家成功的企业背后，都有一张在对的时间打开对的门的网络。好产品很重要，但把产品带过边境的，是关系。"],
+      ["CAFEN joins forces with IWFCI Malaysia (International Women's Federation of Commerce and Industry) to give you direct access to a powerful network of women leaders, policymakers, and trade experts. Through initiatives such as the Programme on Digital Capacity Building for Malaysian Women Entrepreneurs, we foster international collaboration and trade among women business leaders.", "CAFEN 与 IWFCI Malaysia（国际妇女商业与工业联合会）携手，让你直接接触由女性领袖、政策制定者和贸易专家组成的有力网络。通过马来西亚女性创业者数字能力建设计划等项目，我们促进女性商业领袖之间的国际协作与贸易。"],
+      ["Join CAFEN and build meaningful connections with influential entrepreneurs and global industry voices. These are the relationships that open doors to cross-border partnerships and new international markets.", "加入 CAFEN，与有影响力的创业者和全球行业声音建立真正的关系。这些关系会打开跨境合作和新国际市场的门。"],
+      ["This is more than a membership. It is an invitation to a sisterhood of leaders committed to elevating your business on the world stage. The women leaders, policymakers, and trade experts in this network are already meeting, collaborating, and opening doors for one another. Partnerships begin with the people in the room, and every month you spend outside it is a connection you have not yet made.", "这不只是一份会员。这是一份邀请，邀请你进入一个致力于把你的生意带到世界舞台的领袖姐妹网络。这个网络里的女性领袖、政策制定者和贸易专家已经在见面、协作，并为彼此开门。合作从房间里的人开始。你在门外多待一个月，就多一个月还没结识的人。"],
+      ["The right room is waiting for you. Step inside.", "对的房间正在等你。走进去。"]
+    ]
+  },
+  {
+    id: "bam",
+    title: "Branding Association of Malaysia (BAM)",
+    titleZh: "马来西亚品牌协会（BAM）",
+    src: "/partners/bam.jpg",
+    paragraphs: [
+      ["Turn your homegrown brand into a global icon.", "把你土生土长的品牌，做成全球的标志。"],
+      ["A great product is not enough if the right people never see it. Visibility, credibility, and strong relationships are what separate brands that stay local from brands that travel the world.", "如果对的人看不见，好产品也不够。能见度、信誉和牢固的关系，把留在本地的品牌和走向世界的品牌分开。"],
+      ["CAFEN partners with the Branding Association of Malaysia (BAM) to put you in the room with top branding experts, media partners, and industry influencers. These are the people who understand what it takes to build a brand with prestige and make it stand out on the world stage.", "CAFEN 与马来西亚品牌协会（BAM）合作，让你和顶尖品牌专家、媒体伙伴、行业影响者坐在同一间房间里。他们懂得怎样建立有声望的品牌，并让它在世界舞台上站出来。"],
+      ["As a CAFEN member, you build strategic alliances and high-level connections you need to gain visibility, earn credibility, and develop the cross-border networks essential for scaling your brand internationally.", "作为 CAFEN 会员，你将建立战略联盟和高层次的关系。你需要这些，才能获得能见度、赢得信誉，并发展把品牌做到国际所必需的跨境网络。"],
+      ["The branding experts, media partners, and influencers in this network are already connecting with member brands. The brands that gain visibility first are the ones already in the room, so do not let a competitor take your place.", "这个网络里的品牌专家、媒体伙伴和影响者已经在与会员品牌建立联系。先被看见的，是已经在房间里的品牌。不要让竞争对手占走你的位置。"],
+      ["Your brand has a story worth telling. Let CAFEN help you tell it to the world.", "你的品牌有一个值得被讲述的故事。让 CAFEN 帮你讲给世界听。"]
+    ]
+  }
 ];
 const ROUTES = {
   home: "/",
@@ -574,7 +644,7 @@ function Home({ go, openPath, paths, user, startLabel, onStart, onJoin }) {
           <p>{t("Empowerment is never just about how far one person can go alone. It is about how many others we lift forward with us.")}</p>
           <p>{t("We believe knowledge must do more than build businesses. It must empower, protect, and give a strong voice to every woman, creating a society where women feel safe, respected, and free to thrive.")}</p>
           <p>{t("Today, transformative technologies from artificial intelligence to green innovation are opening doors once reserved only for giants. Yet technology alone does not create success. People do. By uniting real world industry experience with practical education, we equip women across China and Southeast Asia with the digital tools, adaptability, and confidence to compete beyond borders.")}</p>
-          <p>{t("Together with Guangdong Women Polytechnic, APR Electronic Services, Lingnan Artisan Polytechnic, Branding Association of Malaysia, International Women's Federation of Commerce and Industry, Corporate Sustainability and Up Fashion Network, TAR UMT SME Centre, New Era University College, and E3 Network, we turn shared knowledge into lasting cross border partnerships.")}</p>
+          <p>{t("Together with Guangdong Women Polytechnic, APR Electronic Services Sdn Bhd, Lingnan Artisan Polytechnic, Branding Association of Malaysia, International Women's Federation of Commerce and Industry, the Association of Corporate Sustainability and Upcycling Network, TAR UMT SME Centre, New Era University College, and E3 Malaysia, we turn shared knowledge into lasting cross border partnerships.")}</p>
         </div>
       </div>
     </section>
@@ -590,8 +660,8 @@ function Home({ go, openPath, paths, user, startLabel, onStart, onJoin }) {
       </> : <p>{t("Registration has closed. Contact CAFEN to open an account.")}</p>}
       <p className="price-note">{t("After 30 December, new accounts are opened by CAFEN. A member who registered in time stays a member.")}</p>
       <div className="member-promises">
-        <p>{t("Future learning programmes, 25% less.")}</p>
-        <p>{t("Future study trips, 25% less.")}</p>
+        <p>{t("Future learning programmes, 20% less.")}</p>
+        <p>{t("Future study trips, 20% less.")}</p>
       </div>
       <p className="price-note">{t("Those two reductions are for later programmes and trips. They are not a discount on the eight courses already here.")}</p>
     </section>
@@ -605,6 +675,19 @@ function Home({ go, openPath, paths, user, startLabel, onStart, onJoin }) {
       <h2>{lang === "zh" ? <>一起把这件事<em>做成。</em></> : <>With the people<br /><em>already on this corridor.</em></>}</h2>
       <ul className="partner-row">{supporting.map((partner) => <li key={partner.src}><img src={partner.src} alt={pick(partner.name, partner.nameZh)} /><span>{pick(partner.name, partner.nameZh)}</span></li>)}</ul>
     </section>
+    {PARTNER_CHAPTERS.map((chapter, index) => (
+      <section className={`partner-chapter${index % 2 ? " is-dark" : ""}`} key={chapter.id}>
+        <div className="partner-chapter-mark">
+          <span>{String(index + 1).padStart(2, "0")}</span>
+          <img src={chapter.src} alt="" />
+        </div>
+        <div className="partner-chapter-copy">
+          <h2>{pick(chapter.title, chapter.titleZh)}</h2>
+          {chapter.paragraphs.map((paragraph, paragraphIndex) => <p className={paragraphIndex === 0 ? "partner-lead" : undefined} key={paragraphIndex}>{pick(paragraph[0], paragraph[1])}</p>)}
+          {!user && <button className={index % 2 ? "button button-light" : "button button-primary"} type="button" onClick={onJoin}>{t("Become a Member Now")} <ArrowRight size={16} /></button>}
+        </div>
+      </section>
+    ))}
     <section className="section">
       <div className="section-kicker">{t("WHAT YOU CAN HOLD")}</div>
       <h2>{lang === "zh" ? <>三件能<em>碰到的事。</em></> : <>Three things<br /><em>you can hold.</em></>}</h2>

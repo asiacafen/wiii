@@ -491,3 +491,20 @@ html[lang="zh-CN"] .step p,html[lang="zh-CN"] .plan-card li,html[lang="zh-CN"] .
   .countdown{grid-template-columns:repeat(2,1fr)}
   .member-promises{grid-template-columns:1fr}
 }
+.partner-chapter{display:grid;grid-template-columns:minmax(180px,260px) minmax(0,1fr);gap:72px;align-items:start;padding:112px 9%;background:#f7f4ee;border-top:1px solid #e4ddd0}
+.partner-chapter.is-dark{background:#102544;border-top-color:#1c3358}
+.partner-chapter-mark span{display:block;font:500 72px/1 'Playfair Display',serif;color:#b18a43;margin-bottom:22px}
+.partner-chapter-mark img{width:100%;height:168px;object-fit:contain;background:#fff;border:1px solid #e4ddd0;padding:18px}
+.partner-chapter h2{font:500 clamp(40px,4.4vw,60px)/1.12 'Playfair Display',serif;color:var(--navy);letter-spacing:-.8px;margin:0 0 28px;max-width:16ch}
+.partner-chapter p{max-width:68ch;margin:0 0 18px;font-size:17px;line-height:1.9;color:#3c4856}
+.partner-chapter .partner-lead{font-size:22px;line-height:1.55;color:var(--navy)}
+.partner-chapter .button{margin-top:14px}
+.partner-chapter.is-dark h2,.partner-chapter.is-dark .partner-lead{color:#f7f3ea}
+.partner-chapter.is-dark p{color:#ddd6c8}
+.partner-chapter.is-dark .button-light{background:#f4efe4;color:#102544}
+html[lang="zh-CN"] .partner-chapter h2{font-family:var(--font-zh-serif);font-weight:600;letter-spacing:.025em;line-height:1.35;font-size:clamp(32px,3.6vw,48px);max-width:18ch}
+html[lang="zh-CN"] .partner-chapter p{font-size:16px;line-height:1.95}
+html[lang="zh-CN"] .partner-chapter .partner-lead{font-size:20px;line-height:1.7}
+@media(max-width:1000px){.partner-chapter{padding-left:6%;padding-right:6%;gap:40px}}
+@media(max-width:700px){.partner-chapter{grid-template-columns:1fr;padding:72px 7%;gap:22px}.partner-chapter-mark span{font-size:48px}.partner-chapter-mark img{height:120px;max-width:220px}.partner-chapter h2{max-width:none}}
+@media(min-width:1600px){.partner-chapter{padding-left:calc((100% - 1280px) / 2);padding-right:calc((100% - 1280px) / 2)}}
