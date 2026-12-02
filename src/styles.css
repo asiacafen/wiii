@@ -487,6 +487,14 @@ html[lang="zh-CN"] .step p,html[lang="zh-CN"] .plan-card li,html[lang="zh-CN"] .
 .countdown span{display:block;margin-top:6px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#7a7368}
 .member-promises{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:720px;margin:8px 0 12px}
 .member-promises p{margin:0;padding:18px;background:#fff;border-top:2px solid var(--gold);color:var(--navy);font-size:17px;line-height:1.5}
+.terms-note{max-width:68ch;margin:8px 0 0;font-size:13px;line-height:1.7;color:#6d7784}
+.partner-chapter p.terms-note{margin:4px 0 0;font-size:13px;line-height:1.7;color:#6d7784}
+.partner-chapter.is-dark p.terms-note{color:#b7c0cc}
+.auth-card .terms-note{margin:8px 0 0}
+.verify-card label.terms-check{display:flex;align-items:flex-start;gap:10px;margin:16px 0 0;font-size:14px;font-weight:500;letter-spacing:0;line-height:1.5;text-transform:none}
+.verify-card label.terms-check input{width:18px;height:18px;flex:0 0 auto;margin:2px 0 0;padding:0}
+.verify-card label.terms-check span{font-size:14px;font-weight:500;letter-spacing:0;line-height:1.5}
+html[lang="zh-CN"] .verify-card label.terms-check,html[lang="zh-CN"] .verify-card label.terms-check span{font-size:15px;letter-spacing:0;font-weight:500}
 @media (max-width:700px){
   .countdown{grid-template-columns:repeat(2,1fr)}
   .member-promises{grid-template-columns:1fr}

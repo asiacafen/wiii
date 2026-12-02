@@ -15,7 +15,6 @@ import { HttpError } from "./errors.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PARTNERS = [
-  { src: "/partners/gdwp.png", name: "广东女子职业技术学院 Guangdong Women Polytechnic" },
   { src: "/partners/apr.jpg", name: "APR Electronic Services" },
   { src: "/partners/lingnan-seal.png", name: "岭南工匠学院 Lingnan Artisan Polytechnic" }
 ];

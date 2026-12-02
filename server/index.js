@@ -125,6 +125,7 @@ app.post("/api/auth/register", wrap((req, res) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Enter a valid email address.");
   if (password.length < 8) throw new HttpError(400, "Use a password of at least 8 characters.");
   if (!isCountry(country)) throw new HttpError(400, "Choose a country.");
+  if (req.body?.acceptedTerms !== true) throw new HttpError(400, "Tick the terms and conditions to create an account.");
   if (db.prepare("SELECT id FROM users WHERE email = ?").get(email)) throw new HttpError(409, "This email already has an account. Log in.");
   const info = db.prepare(`
     INSERT INTO users (email, password_hash, full_name, country, membership_tier, role, created_at)
