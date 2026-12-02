@@ -645,7 +645,7 @@ function Home({ go, openPath, paths, user, startLabel, onStart, onJoin }) {
       </div>
       <p className="terms-note">{t("Terms and conditions apply. The 20% is for later learning programmes and study trips announced with our partners. Dates, seats, and what is included are set when each programme opens.")}</p>
     </section>
-    <section className="section">
+    <section className="section seal-section">
       <div className="section-kicker">{t("CO-CERTIFIED")}</div>
       <h2>{lang === "zh" ? <>证书上的<em>章。</em></> : <>Seals<br /><em>on the certificate.</em></>}</h2>
       <ul className="partner-row">{coCertified.map((partner) => <li key={partner.src}><img src={partner.src} alt={pick(partner.name, partner.nameZh)} /><span>{pick(partner.name, partner.nameZh)}</span></li>)}</ul>
@@ -672,6 +672,7 @@ function Home({ go, openPath, paths, user, startLabel, onStart, onJoin }) {
     <section className="section">
       <div className="section-kicker">{t("WHAT YOU CAN HOLD")}</div>
       <h2>{lang === "zh" ? <>三件能<em>碰到的事。</em></> : <>Three things<br /><em>you can hold.</em></>}</h2>
+      <img className="hold-photo" src="/craft-workshop.jpg?v=1" alt={pick("The group with the round fans they finished together.", "一起完成团扇的合影。")} />
       <div className="pillars-grid">
         <button className="pillar" type="button" onClick={() => go("heritage")}><h3>{t("A craft, in the hand")}</h3><p>{t("Paper cutting, embroidery, rosewood. Watch a hand finish what a machine only repeats.")}</p></button>
         <button className="pillar" type="button" onClick={() => go("academy")}><h3>{t("A page you keep")}</h3><p>{t("A trust report. A path from the first look to the next order. One page of the money. One product, one country.")}</p></button>
@@ -714,8 +715,11 @@ function Heritage({ go }) {
   useEffect(() => {
     api("/api/heritage").then((data) => setItems(data.items)).catch((err) => setError(err.message)).finally(() => setLoaded(true));
   }, []);
-  return <div className="page-wrap">
-    <div className="page-hero"><div className="section-kicker">{t("INTANGIBLE CULTURAL HERITAGE")}</div><h1>{lang === "zh" ? <>非物质文化遗产</> : <>Intangible cultural <em>heritage.</em></>}</h1></div>
+  return <>
+    <section className="heritage-banner">
+      <div className="page-hero"><div className="section-kicker">{t("INTANGIBLE CULTURAL HERITAGE")}</div><h1>{lang === "zh" ? <>非物质文化遗产</> : <>Intangible cultural <em>heritage.</em></>}</h1></div>
+    </section>
+    <div className="page-wrap">
     {error && <p className="form-error">{t(error)}</p>}
     {loaded && !error && items.length === 0 && <div className="access-note"><p>{t("These crafts are published by an administrator. Contact CAFEN to ask about one.")}</p><button type="button" className="button button-outline" onClick={() => go("contact")}>{t("Contact CAFEN")} <ArrowRight size={16} /></button></div>}
     <div className="craft-grid">{items.map((item) => {
@@ -727,7 +731,8 @@ function Heritage({ go }) {
       </article>;
     })}</div>
     {gallery && <GalleryViewer gallery={gallery} setGallery={setGallery} />}
-  </div>;
+  </div>
+  </>;
 }
 
 function PathCard({ path, onClick, progress = 0, signedIn = false }) {
