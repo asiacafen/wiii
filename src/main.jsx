@@ -20,7 +20,7 @@ const PARTNERS = [
   { name: "APR Electronic Services Sdn Bhd", src: "/partners/apr.jpg" },
   { name: "Lingnan Artisan Polytechnic", nameZh: "岭南工匠学院", src: "/partners/lingnan-seal.png" },
   { name: "Branding Association of Malaysia", nameZh: "马来西亚品牌协会", src: "/partners/bam.jpg" },
-  { name: "International Women's Federation of Commerce and Industry", nameZh: "国际妇女商业与工业联合会", src: "/partners/iwfci.png" },
+  { name: "International Women's Federation of Commerce and Industry Malaysia", nameZh: "国际妇女商业与工业联合会（马来西亚）", src: "/partners/iwfci.png?v=2" },
   { name: "Association of Corporate Sustainability and Upcycling Network", nameZh: "企业可持续与升级再造网络协会", src: "/partners/csun.png?v=1" },
   { name: "Guangdong Women's Polytechnic", nameZh: "广东女子职业技术学院", src: "/partners/gdwp.png" },
   { name: "New Era University College", nameZh: "新纪元大学学院", src: "/partners/new-era.jpg" },
@@ -60,7 +60,7 @@ const PARTNER_CHAPTERS = [
     id: "iwfci",
     title: "IWFCI Malaysia",
     titleZh: "IWFCI Malaysia（国际妇女商业与工业联合会）",
-    src: "/partners/iwfci.png",
+    src: "/partners/iwfci.png?v=2",
     paragraphs: [
       ["Your next breakthrough depends on who you know.", "你的下一个突破，取决于你认识谁。"],
       ["CAFEN joins forces with IWFCI Malaysia to connect you with women leaders, policymakers, and trade experts. These are the relationships that open doors to cross border partnerships and new markets. The people in this network are already collaborating. Make sure you are in the room.", "CAFEN 与 IWFCI Malaysia 携手，把你和女性领袖、政策制定者、贸易专家连在一起。这些关系会打开跨境合作和新市场的门。这个网络里的人已经在协作。要确保你在房间里。"]
@@ -624,7 +624,7 @@ function Home({ go, openPath, paths, user, startLabel, onStart, onJoin }) {
           <p>{t("Empowerment is never just about how far one person can go alone. It is about how many others we lift forward with us.")}</p>
           <p>{t("We believe knowledge must do more than build businesses. It must empower, protect, and give a strong voice to every woman, creating a society where women feel safe, respected, and free to thrive.")}</p>
           <p>{t("Today, transformative technologies from artificial intelligence to green innovation are opening doors once reserved only for giants. Yet technology alone does not create success. People do. By uniting real world industry experience with practical education, we equip women across China and Southeast Asia with the digital tools, adaptability, and confidence to compete beyond borders.")}</p>
-          <p>{t("Together with APR Electronic Services Sdn Bhd, Lingnan Artisan Polytechnic, Branding Association of Malaysia, International Women's Federation of Commerce and Industry, the Association of Corporate Sustainability and Upcycling Network, Guangdong Women's Polytechnic, New Era University College, and E3 Malaysia, we turn shared knowledge into lasting cross border partnerships.")}</p>
+          <p>{t("Together with APR Electronic Services Sdn Bhd, Lingnan Artisan Polytechnic, Branding Association of Malaysia, International Women's Federation of Commerce and Industry Malaysia, the Association of Corporate Sustainability and Upcycling Network, Guangdong Women's Polytechnic, New Era University College, and E3 Malaysia, we turn shared knowledge into lasting cross border partnerships.")}</p>
         </div>
       </div>
     </section>
