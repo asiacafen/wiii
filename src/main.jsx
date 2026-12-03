@@ -22,7 +22,7 @@ const PARTNERS = [
   { name: "Branding Association of Malaysia", nameZh: "马来西亚品牌协会", src: "/partners/bam.jpg" },
   { name: "International Women's Federation of Commerce and Industry", nameZh: "国际妇女商业与工业联合会", src: "/partners/iwfci.png" },
   { name: "Association of Corporate Sustainability and Upcycling Network", nameZh: "企业可持续与升级再造网络协会", src: "/partners/csun.png?v=1" },
-  { name: "TAR UMT SME Centre", src: "/partners/sme-centre.png" },
+  { name: "Guangdong Women's Polytechnic", nameZh: "广东女子职业技术学院", src: "/partners/gdwp.png" },
   { name: "New Era University College", nameZh: "新纪元大学学院", src: "/partners/new-era.jpg" },
   { name: "E3 Malaysia", src: "/partners/e3.png?v=1" }
 ];
@@ -624,7 +624,7 @@ function Home({ go, openPath, paths, user, startLabel, onStart, onJoin }) {
           <p>{t("Empowerment is never just about how far one person can go alone. It is about how many others we lift forward with us.")}</p>
           <p>{t("We believe knowledge must do more than build businesses. It must empower, protect, and give a strong voice to every woman, creating a society where women feel safe, respected, and free to thrive.")}</p>
           <p>{t("Today, transformative technologies from artificial intelligence to green innovation are opening doors once reserved only for giants. Yet technology alone does not create success. People do. By uniting real world industry experience with practical education, we equip women across China and Southeast Asia with the digital tools, adaptability, and confidence to compete beyond borders.")}</p>
-          <p>{t("Together with APR Electronic Services Sdn Bhd, Lingnan Artisan Polytechnic, Branding Association of Malaysia, International Women's Federation of Commerce and Industry, the Association of Corporate Sustainability and Upcycling Network, TAR UMT SME Centre, New Era University College, and E3 Malaysia, we turn shared knowledge into lasting cross border partnerships.")}</p>
+          <p>{t("Together with APR Electronic Services Sdn Bhd, Lingnan Artisan Polytechnic, Branding Association of Malaysia, International Women's Federation of Commerce and Industry, the Association of Corporate Sustainability and Upcycling Network, Guangdong Women's Polytechnic, New Era University College, and E3 Malaysia, we turn shared knowledge into lasting cross border partnerships.")}</p>
         </div>
       </div>
     </section>
@@ -640,7 +640,7 @@ function Home({ go, openPath, paths, user, startLabel, onStart, onJoin }) {
       </> : <p>{t("Registration has closed. Contact CAFEN to open an account.")}</p>}
       <p className="price-note">{t("After 30 December, new accounts are opened by CAFEN. A member who registered in time stays a member.")}</p>
       <div className="member-promises">
-        <p>{t("Future learning programmes, 20% less.")}</p>
+        <p>{t("Free online learning course by established and renowned trainers")}</p>
         <p>{t("Future study trips, 20% less.")}</p>
       </div>
       <p className="terms-note">{t("Terms and conditions apply. The 20% is for later learning programmes and study trips announced with our partners. Dates, seats, and what is included are set when each programme opens.")}</p>
