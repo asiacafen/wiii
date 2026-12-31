@@ -501,6 +501,7 @@ function App() {
     : view === "admin" && user.role === "admin"
       ? [
           [t("Accounts"), () => enterAs("admin"), page === "admin" && adminTab === "accounts"],
+          [t("Messages"), () => { setAdminTab("messages"); go("admin"); }, page === "admin" && adminTab === "messages"],
           [t("Learning paths"), () => { setAdminTab("paths"); go("admin"); }, page === "admin" && adminTab === "paths"],
           [t("Heritage"), () => { setAdminTab("heritage"); go("admin"); }, page === "admin" && adminTab === "heritage"]
         ]
@@ -567,7 +568,7 @@ function App() {
         {ready && !choosingRole && page === "about" && <About />}
         {ready && !choosingRole && page === "heritage" && <Heritage go={go} />}
         {ready && !choosingRole && page === "guidance" && <Guidance go={go} user={user} view={view} />}
-        {ready && !choosingRole && page === "contact" && <Contact noteSeed={contactNote} />}
+        {ready && !choosingRole && page === "contact" && <Contact noteSeed={contactNote} user={user} />}
         {ready && !choosingRole && page === "community" && <Community user={user} go={go} />}
         {ready && !choosingRole && page === "verify" && <Verify seed={verifySeed} />}
         {ready && !choosingRole && page === "auth" && <Auth onSuccess={afterAuth} go={go} mode={authMode} setMode={setAuthMode} />}
@@ -970,7 +971,7 @@ function PathPage({ pathId, version, go, onChange, onCertificate, signedIn }) {
       </div>
       <aside className={done ? "certificate-side is-ready" : "certificate-side"}>
         <div className="mobile-progress" aria-hidden="true"><i style={{ width: `${percent}%` }} /><span>{percent}%</span></div>
-        <div className="certificate-mini"><div className="cert-mini-seal"><Award size={25} /></div><small>{path.certificate ? t("LEARNING PATH CERTIFICATE") : t("CAFEN ACADEMY")}</small><h3>{lang === "zh" ? (path.certificate ? <>证书<br /><em>已签发</em></> : <>结业<br /><em>证书</em></>) : (path.certificate ? <>Certificate<br /><em>issued</em></> : <>Certificate of<br /><em>Completion</em></>)}</h3><div className="cert-rule"></div><p>{path.certificate ? path.certificate.number : t("One active path certificate. Asking again returns the same number.")}</p></div>
+        <div className="certificate-mini"><div className="cert-mini-seal"><Award size={25} /></div><small>{path.certificate ? t(path.id === "TRIP-QUIZ" ? "CERTIFICATE OF PARTICIPATION" : "LEARNING PATH CERTIFICATE") : t("CAFEN ACADEMY")}</small><h3>{lang === "zh" ? (path.certificate ? <>证书<br /><em>已签发</em></> : <>结业<br /><em>证书</em></>) : (path.certificate ? <>Certificate<br /><em>issued</em></> : <>Certificate of<br /><em>Completion</em></>)}</h3><div className="cert-rule"></div><p>{path.certificate ? path.certificate.number : t("One active path certificate. Asking again returns the same number.")}</p></div>
         <h3>{path.canCertify ? t("Earn your path certificate") : t("Certificate access")}</h3>
         <p className="cert-copy">{path.canCertify ? t("Finish every lesson, including the assessment. The certificate records your name, this path, the date and a unique number.") : t("Certificates for this path are opened by CAFEN. Contact us and we will arrange it.")}</p>
         {done && path.canCertify && !path.certificate && <p className="cert-ready-note">{t("Your certificate is ready.")}</p>}
@@ -1435,7 +1436,7 @@ function Verify({ seed }) {
   const subject = result?.holderName
     ? (result.certType === "lesson" ? pick(result.lessonTitle, result.lessonTitleZh) : pick(result.pathTitle, result.pathTitleZh))
     : "";
-  const subjectLabel = result?.certType === "lesson" ? t("Lesson certificate") : t("Learning path certificate");
+  const subjectLabel = result?.trip ? t("Certificate of Participation") : result?.certType === "lesson" ? t("Lesson certificate") : t("Learning path certificate");
   const heading = result?.status === "valid"
     ? t("Valid certificate")
     : result?.status === "revoked"
@@ -2090,7 +2091,7 @@ function Admin({ currentUserId, tab, role, onOpenCourse }) {
   const memberIdsOf = (list) => [...(list || [])].map(Number).sort((a, b) => a - b).join(",");
   return <div className="page-wrap admin-page">
     <div className="page-hero"><div className="section-kicker">{mentor ? t("Mentor") : t("ADMIN")}</div><h1>{mentor ? (lang === "zh" ? <>你的课程<br /><em>和学员进度。</em></> : <>Your courses<br /><em>and learner progress.</em></>) : (lang === "zh" ? <>管理<br /><em>账号与课程。</em></> : <>Manage<br /><em>accounts and paths.</em></>)}</h1><p>{mentor ? t("Save a course as a draft, or publish it for members. You can edit courses you created. Progress appears for the members an administrator assigned to you.") : t("Create an account, set the company shown in the directory, or change a membership. Add, edit, or delete a learning path and its lessons. The heritage page works the same way.")}</p></div>
-    {shown === "paths" ? <PathAdmin ownOnly={mentor} onOpenCourse={onOpenCourse} /> : shown === "heritage" ? <HeritageAdmin /> : shown === "progress" ? <MentorProgress /> : <>
+    {shown === "paths" ? <PathAdmin ownOnly={mentor} onOpenCourse={onOpenCourse} /> : shown === "heritage" ? <HeritageAdmin /> : shown === "progress" ? <MentorProgress /> : shown === "messages" ? <ContactInbox /> : <>
     {error && <p className="form-error">{t(error)}</p>}
     {message && <p className="price-note">{message}</p>}
     <form className="admin-create" onSubmit={createAccount}>
@@ -2181,7 +2182,8 @@ function CertificateModal({ certificate, onClose }) {
   }, [onClose]);
   const { lang, t, pick } = useLang();
   const [error, setError] = useState("");
-  const heading = certificate.certType === "path" ? t("Learning path certificate") : t("Lesson certificate");
+  const trip = Boolean(certificate.trip);
+  const heading = trip ? t("Certificate of Participation") : certificate.certType === "path" ? t("Learning path certificate") : t("Lesson certificate");
   const subject = certificate.certType === "path" ? pick(certificate.pathTitle, certificate.pathTitleZh) : pick(certificate.lessonTitle, certificate.lessonTitleZh);
   return <div className="modal-backdrop" onClick={onClose}><div className="certificate-modal" onClick={(event) => event.stopPropagation()}>
     <button className="modal-close" onClick={onClose}><X /></button>
@@ -2189,11 +2191,11 @@ function CertificateModal({ certificate, onClose }) {
       <img className="cert-logo" src="/cafen-logo.png" alt="CAFEN logo" />
       <div className="cert-copy">
         <div className="cert-overline">CHINA–ASEAN FEMALE ENTREPRENEURS NETWORK</div>
-        <h2>{certificate.certType === "path" ? (lang === "zh" ? <>学习路径<em>证书</em></> : <>Learning Path <em>Certificate</em></>) : (lang === "zh" ? <>课程<em>证书</em></> : <>Lesson <em>Certificate</em></>)}</h2>
+        <h2>{trip ? (lang === "zh" ? <>参与<em>证书</em></> : <>Certificate of <em>Participation</em></>) : certificate.certType === "path" ? (lang === "zh" ? <>学习路径<em>证书</em></> : <>Learning Path <em>Certificate</em></>) : (lang === "zh" ? <>课程<em>证书</em></> : <>Lesson <em>Certificate</em></>)}</h2>
         <p className="cert-presented">{t("This is to certify that")}</p>
         <h3>{certificate.holderName}</h3>
         <div className="cert-name-rule"></div>
-        <p>{certificate.certType === "path" ? t("has completed the learning path") : t("has completed the lesson")}</p>
+        <p>{trip ? t("has completed the Guangzhou trip") : certificate.certType === "path" ? t("has completed the learning path") : t("has completed the lesson")}</p>
         <h4>{subject}</h4>
         {certificate.certType === "lesson" && <p>{pick(certificate.pathTitle, certificate.pathTitleZh)}</p>}
       </div>
@@ -2201,7 +2203,7 @@ function CertificateModal({ certificate, onClose }) {
         <div className="cert-sign"><b>{t(certificate.signatory)}</b><small>{formatDate(certificate.issuedAt, lang)}</small></div>
         {certificate.qrDataUrl ? <img className="cert-qr" src={certificate.qrDataUrl} alt="QR code linking to certificate verification" /> : <div className="cert-qr fake-qr"><QrCode size={42} /></div>}
         <div className="cert-mark">
-          {(certificate.partners || []).length > 0 && <div className="cert-partner-row"><span className="cert-cocert">{t("Co-certified by")}</span>{certificate.partners.map((partner) => <img className={partner.src.includes("/apr.") ? "cert-partner cert-partner-apr" : "cert-partner"} key={partner.src} src={partner.src} alt={partner.name} />)}</div>}
+          {(certificate.partners || []).length > 0 && <div className="cert-partner-row"><span className="cert-cocert">{t("Co-certified by")}</span>{certificate.partners.map((partner) => <span className="cert-partner-seal" key={partner.src}><img className={partner.src.includes("/apr.") ? "cert-partner cert-partner-apr" : "cert-partner"} src={partner.src} alt={partner.name} />{certificate.sample && <span className="cert-sample" aria-hidden="true">SAMPLE</span>}</span>)}</div>}
           <b>{certificate.number}</b>
           <small>{certificate.status === "valid" ? t("Scan the code to verify") : t("Revoked")}</small>
         </div>
@@ -2213,60 +2215,71 @@ function CertificateModal({ certificate, onClose }) {
   </div></div>;
 }
 
-function Contact({ noteSeed = "" }) {
+function Contact({ noteSeed = "", user }) {
   const { lang, t } = useLang();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(user?.fullName || "");
+  const [email, setEmail] = useState(user?.email || "");
   const [organisation, setOrganisation] = useState("");
-  const [country, setCountry] = useState("China");
+  const [country, setCountry] = useState(user?.country || "China");
   const [note, setNote] = useState(noteSeed);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
   useEffect(() => { setNote(noteSeed); }, [noteSeed]);
-  const [draft, setDraft] = useState("");
-  const [mailHref, setMailHref] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [copyHint, setCopyHint] = useState(false);
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault();
-    const letter = [`Name: ${name}`, `Organisation: ${organisation}`, `Country: ${country}`, "", note].join("\n");
-    const href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("CAFEN")}&body=${encodeURIComponent(letter)}`;
-    setDraft(letter);
-    setMailHref(href);
-    setCopied(false);
-    setCopyHint(false);
-  };
-  const copyDraft = async () => {
-    const field = document.getElementById("contact-draft");
+    setBusy(true);
+    setError("");
     try {
-      await navigator.clipboard.writeText(draft);
-      setCopied(true);
-      setCopyHint(false);
-    } catch {
-      field?.focus();
-      field?.select();
-      setCopied(false);
-      setCopyHint(true);
+      await api("/api/contact", { method: "POST", body: { name, email, organisation, country, note } });
+      setSent(true);
+      setNote("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
+  if (sent) return <div className="page-wrap"><div className="settings-form contact-form">
+    <div className="section-kicker">{t("CONTACT CAFEN")}</div>
+    <h1>{lang === "zh" ? <>联系<br /><em>CAFEN。</em></> : <>Contact<br /><em>CAFEN.</em></>}</h1>
+    <p role="status">{t("Your message has been sent. We will reply to the email you wrote.")}</p>
+  </div></div>;
   return <div className="page-wrap"><form className="settings-form contact-form" onSubmit={submit}>
     <div className="section-kicker">{t("CONTACT CAFEN")}</div>
     <h1>{lang === "zh" ? <>联系<br /><em>CAFEN。</em></> : <>Contact<br /><em>CAFEN.</em></>}</h1>
-    <p>{t("Tell us what you need.")} {t("A short note is enough. We read every message.")} {t("Please send this to dannyngtw@gmail.com.")}</p>
+    <p>{t("Tell us what you need.")} {t("A short note is enough. We read every message.")}</p>
     <label htmlFor="contact-name">{t("Name")}</label>
     <input id="contact-name" value={name} onChange={(event) => setName(event.target.value)} required autoComplete="name" />
+    <label htmlFor="contact-email">{t("Email")}</label>
+    <input id="contact-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" />
     <label htmlFor="contact-org">{t("Organisation")}</label>
     <input id="contact-org" value={organisation} onChange={(event) => setOrganisation(event.target.value)} autoComplete="organization" />
     <label htmlFor="contact-country">{t("Country")}</label>
     <select id="contact-country" value={country} onChange={(event) => setCountry(event.target.value)}>{COUNTRIES.map((item) => <option key={item} value={item}>{t(item)}</option>)}</select>
     <label htmlFor="contact-note">{t("What would you like to know?")}</label>
     <textarea id="contact-note" value={note} onChange={(event) => setNote(event.target.value)} required rows={5} />
-    <button className="button button-primary" type="submit">{t("Send message")}</button>
-    {draft && <div className="contact-ready" role="status">
-      <p>{t("The letter is ready. Copy it, or open it in your email app.")}</p>
-      <a id="contact-send" className="button button-primary" href={mailHref}>{t("Send message")}</a>
-      <textarea id="contact-draft" readOnly value={draft} rows={8} aria-label={t("Message to copy")} />
-      <button type="button" className="button button-outline" onClick={copyDraft}>{copied ? t("Copied") : t("Copy message")}</button>
-      {copyHint && <p className="price-note">{t("Select the message above and copy it.")}</p>}
-    </div>}
+    {error && <p className="form-error">{t(error)}</p>}
+    <button className="button button-primary" disabled={busy} type="submit">{t("Send message")}</button>
   </form></div>;
+}
+
+function ContactInbox() {
+  const { lang, t } = useLang();
+  const [messages, setMessages] = useState([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api("/api/admin/messages").then((data) => setMessages(data.messages)).catch((err) => setError(err.message));
+  }, []);
+  return <div>
+    {error && <p className="form-error">{t(error)}</p>}
+    {messages.length === 0 && !error && <p className="price-note">{t("No messages yet.")}</p>}
+    <div className="contact-inbox">{messages.map((item) => <article key={item.id}>
+      <b>{item.name}</b>
+      <small>{item.email} · {t(item.country)}{item.organisation ? ` · ${item.organisation}` : ""} · {formatDate(item.createdAt, lang)}</small>
+      <p>{item.body}</p>
+    </article>)}</div>
+  </div>;
 }
 
 function Footer({ go, user }) {

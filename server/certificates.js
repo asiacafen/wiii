@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,14 +36,12 @@ export function verificationUrl(number) {
 }
 
 function nextNumber(prefix, year) {
-  const row = db.prepare("SELECT last_number FROM certificate_sequences WHERE prefix = ? AND year = ?").get(prefix, year);
-  const next = row ? row.last_number + 1 : 1;
-  if (row) {
-    db.prepare("UPDATE certificate_sequences SET last_number = ? WHERE prefix = ? AND year = ?").run(next, prefix, year);
-  } else {
-    db.prepare("INSERT INTO certificate_sequences (prefix, year, last_number) VALUES (?, ?, ?)").run(prefix, year, next);
+  const taken = db.prepare("SELECT 1 AS ok FROM certificates WHERE certificate_number = ?");
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const number = `CAFEN-${year}-${prefix}-${String(randomInt(0, 1000000)).padStart(6, "0")}`;
+    if (!taken.get(number)) return number;
   }
-  return `CAFEN-${year}-${prefix}-${String(next).padStart(6, "0")}`;
+  throw new HttpError(500, "Could not allocate a certificate number.");
 }
 
 function localizedTitles(row) {
@@ -66,7 +65,9 @@ function present(row, qrDataUrl) {
     status: row.revoked_at ? "revoked" : "valid",
     verifyUrl: verificationUrl(row.certificate_number),
     qrDataUrl: qrDataUrl || null,
-    partners: PARTNERS
+    partners: PARTNERS,
+    sample: row.path_id === "TRIP-QUIZ",
+    trip: row.path_id === "TRIP-QUIZ"
   };
 }
 
@@ -162,6 +163,7 @@ export function verifyCertificate(number) {
   return {
     status: row.revoked_at ? "revoked" : "valid",
     valid: !row.revoked_at,
+    trip: row.path_id === "TRIP-QUIZ",
     number: row.certificate_number,
     certType: row.cert_type,
     holderName: row.holder_name,
@@ -243,16 +245,19 @@ function applyFont(doc, text, size, style) {
   doc.font(fontFile(text, style)).fontSize(size);
 }
 
-function drawCenter(doc, text, y, { size, color, style = "regular", characterSpacing = 0, width }) {
+function drawCenter(doc, text, y, { size, color, style = "regular", characterSpacing = 0, width, frameX = 0, frameWidth }) {
   applyFont(doc, text, size, style);
   doc.fillColor(color);
-  const box = width || doc.page.width - 96;
-  const x = (doc.page.width - box) / 2;
+  const span = frameWidth || doc.page.width;
+  const box = width || span - 96;
+  const x = frameX + (span - box) / 2;
   doc.text(text, x, y, { width: box, align: "center", characterSpacing, lineBreak: true });
   return y + doc.heightOfString(text, { width: box, characterSpacing });
 }
 
-function drawTitle(doc, lead, emphasis, y, size) {
+function drawTitle(doc, lead, emphasis, y, size, frame = {}) {
+  const frameX = frame.x || 0;
+  const frameWidth = frame.width || doc.page.width;
   const leadFont = fontFile(lead, "regular");
   const emphasisFont = fontFile(emphasis, /[^\u0000-\u00ff]/.test(emphasis) ? "regular" : "italic");
   doc.font(leadFont).fontSize(size);
@@ -260,7 +265,7 @@ function drawTitle(doc, lead, emphasis, y, size) {
   doc.font(emphasisFont).fontSize(size);
   const emphasisWidth = doc.widthOfString(emphasis);
   const gap = 8;
-  let x = (doc.page.width - leadWidth - gap - emphasisWidth) / 2;
+  let x = frameX + (frameWidth - leadWidth - gap - emphasisWidth) / 2;
   doc.font(leadFont).fontSize(size).fillColor("#102544").text(lead, x, y, { lineBreak: false });
   doc.font(emphasisFont).fontSize(size).fillColor("#9f2028").text(emphasis, x + leadWidth + gap, y, { lineBreak: false });
   return y + size + 6;
@@ -269,12 +274,15 @@ function drawTitle(doc, lead, emphasis, y, size) {
 function certificateCopy(row, lang) {
   const zh = lang === "zh";
   const pathCert = row.cert_type === "path";
+  const trip = row.path_id === "TRIP-QUIZ";
   const localized = localizedTitles(row);
   return {
-    lead: pathCert ? (zh ? "学习路径" : "Learning Path") : (zh ? "课程" : "Lesson"),
-    emphasis: zh ? "证书" : "Certificate",
+    lead: trip ? (zh ? "参与" : "Certificate of") : pathCert ? (zh ? "学习路径" : "Learning Path") : (zh ? "课程" : "Lesson"),
+    emphasis: trip ? (zh ? "证书" : "Participation") : zh ? "证书" : "Certificate",
     presented: zh ? "兹证明" : "This is to certify that",
-    completed: pathCert
+    completed: trip
+      ? (zh ? "已完成广州考察行程" : "has completed the Guangzhou trip")
+      : pathCert
       ? (zh ? "已完成学习路径" : "has completed the learning path")
       : (zh ? "已完成课程" : "has completed the lesson"),
     subject: pathCert
@@ -290,13 +298,14 @@ export async function certificatePdf(user, number, lang = "en") {
   const row = db.prepare("SELECT * FROM certificates WHERE certificate_number = ?").get(number);
   if (!row) throw new HttpError(404, "Certificate not found.");
   if (row.user_id !== user.id && user.role !== "admin") throw new HttpError(403, "You can only download your own certificate.");
+  return buildCertificatePdf(row, lang);
+}
 
+async function buildCertificatePdf(row, lang = "en") {
   const language = lang === "zh" ? "zh" : "en";
   const copy = certificateCopy(row, language);
   const qr = await QRCode.toBuffer(verificationUrl(row.certificate_number), { margin: 1, width: 280 });
-  const pageWidth = 792;
-  const pageHeight = Math.round(pageWidth * 756 / 1024);
-  const doc = new PDFDocument({ size: [pageWidth, pageHeight], margin: 0 });
+  const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 0 });
   const chunks = [];
   const done = new Promise((resolve, reject) => {
     doc.on("data", (chunk) => chunks.push(chunk));
@@ -306,7 +315,9 @@ export async function certificatePdf(user, number, lang = "en") {
 
   const width = doc.page.width;
   const height = doc.page.height;
+  const artX = 0;
   const contentWidth = width * 0.7;
+  const frame = { frameX: artX, frameWidth: width };
   const background = path.join(root, "public", "certificate-bg.jpg");
   if (fs.existsSync(background)) {
     doc.image(background, 0, 0, { width, height });
@@ -317,11 +328,12 @@ export async function certificatePdf(user, number, lang = "en") {
 
   const logo = path.join(root, "public", "cafen-logo.png");
   const logoRadius = width * 0.0668;
+  const logoCenterX = artX + width / 2;
   const logoCenterY = height * 0.292;
   if (fs.existsSync(logo)) {
     doc.save();
-    doc.circle(width / 2, logoCenterY, logoRadius).clip();
-    doc.image(logo, width / 2 - logoRadius, logoCenterY - logoRadius, { width: logoRadius * 2, height: logoRadius * 2 });
+    doc.circle(logoCenterX, logoCenterY, logoRadius).clip();
+    doc.image(logo, logoCenterX - logoRadius, logoCenterY - logoRadius, { width: logoRadius * 2, height: logoRadius * 2 });
     doc.restore();
   }
 
@@ -329,29 +341,36 @@ export async function certificatePdf(user, number, lang = "en") {
     size: 8,
     color: "#6e7884",
     characterSpacing: 1.1,
-    width: contentWidth
+    width: contentWidth,
+    ...frame
   });
-  y = drawTitle(doc, copy.lead, copy.emphasis, y + 6, 24);
-  y = drawCenter(doc, copy.presented, y + 2, { size: 11, color: "#858d96", style: "italic", width: contentWidth });
+  y = drawTitle(doc, copy.lead, copy.emphasis, y + 6, 24, { x: artX, width });
+  y = drawCenter(doc, copy.presented, y + 2, { size: 11, color: "#858d96", style: "italic", width: contentWidth, ...frame });
 
-  applyFont(doc, row.holder_name, 20, "italic");
-  const nameWidth = Math.min(contentWidth - 20, doc.widthOfString(row.holder_name));
-  y = drawCenter(doc, row.holder_name, y + 6, { size: 20, color: "#b18a43", style: "italic", width: contentWidth });
+  const holderName = row.holder_name || "";
+  const nameMeasure = holderName || "Participant Name";
+  applyFont(doc, nameMeasure, 20, "italic");
+  const nameWidth = Math.min(contentWidth - 20, doc.widthOfString(nameMeasure));
+  if (holderName) {
+    y = drawCenter(doc, holderName, y + 6, { size: 20, color: "#b18a43", style: "italic", width: contentWidth, ...frame });
+  } else {
+    y += 6 + doc.heightOfString(nameMeasure, { width: contentWidth });
+  }
   const lineWidth = Math.min(contentWidth - 80, nameWidth + 70);
-  doc.moveTo((width - lineWidth) / 2, y + 4).lineTo((width + lineWidth) / 2, y + 4).lineWidth(1).strokeColor("#d9c79d").stroke();
+  doc.moveTo(artX + (width - lineWidth) / 2, y + 4).lineTo(artX + (width + lineWidth) / 2, y + 4).lineWidth(1).strokeColor("#d9c79d").stroke();
 
-  y = drawCenter(doc, copy.completed, y + 10, { size: 10, color: "#7b8590", width: contentWidth });
-  y = drawCenter(doc, copy.subject, y + 4, { size: 14, color: "#102544", style: "bold", width: contentWidth });
+  y = drawCenter(doc, copy.completed, y + 10, { size: 10, color: "#7b8590", width: contentWidth, ...frame });
+  y = drawCenter(doc, copy.subject, y + 4, { size: 14, color: "#102544", style: "bold", width: contentWidth, ...frame });
   if (row.cert_type === "lesson") {
-    drawCenter(doc, copy.pathTitle, y + 3, { size: 10, color: "#7b8590", width: contentWidth });
+    drawCenter(doc, copy.pathTitle, y + 3, { size: 10, color: "#7b8590", width: contentWidth, ...frame });
   }
 
   const qrSize = width * 0.077;
-  const qrX = (width - qrSize) / 2;
+  const qrX = artX + (width - qrSize) / 2;
   const qrY = height * 0.68;
   doc.image(qr, qrX, qrY, { width: qrSize, height: qrSize });
 
-  const side = width * 0.11;
+  const side = artX + width * 0.11;
   const columnWidth = qrX - side - 16;
   const date = formatDate(row.issued_at, language);
   const textTop = qrY + 8;
@@ -361,47 +380,77 @@ export async function certificatePdf(user, number, lang = "en") {
   doc.fillColor("#858d96").text(date, side, textTop + 12, { width: columnWidth, align: "left" });
 
   const rightX = qrX + qrSize + 16;
-  const marks = PARTNERS
+  const baseMarks = PARTNERS
     .map((partner) => path.join(root, "public", partner.src.replace(/^\//, "")))
     .filter((file) => fs.existsSync(file));
+  const extraMarks = (row.sample_seals || []).filter((file) => fs.existsSync(file));
   const mark = 46;
-  if (marks.length) {
-    const lines = language === "zh" ? ["联合", "认证"] : ["Co-Certified", "by"];
-    const boxes = marks.map((file) => {
-      const image = doc.openImage(file);
-      const boxWidth = image.width / image.height * mark;
-      return { image, boxWidth };
-    });
+  const gap = 4;
+  const lines = language === "zh" ? ["联合", "认证"] : ["Co-Certified", "by"];
+  const boxesFor = (files) => files.map((file) => {
+    const image = doc.openImage(file);
+    return { image, boxWidth: image.width / image.height * mark };
+  });
+  const drawSeals = (boxes, markY, withLabel) => {
     applyFont(doc, lines[0], 8, "regular");
-    const labelWidth = Math.max(...lines.map((line) => doc.widthOfString(line)));
-    const gap = 4;
-    const rowWidth = labelWidth + 8 + boxes.reduce((sum, box) => sum + box.boxWidth, 0) + (boxes.length - 1) * gap;
+    const labelWidth = withLabel ? Math.max(...lines.map((line) => doc.widthOfString(line))) : 0;
+    const rowWidth = (withLabel ? labelWidth + 8 : 0) + boxes.reduce((sum, box) => sum + box.boxWidth, 0) + Math.max(0, boxes.length - 1) * gap;
     let markX = rightX + columnWidth - rowWidth;
-    const markY = textTop - mark - 3;
-    const lineHeight = 10;
-    const labelY = markY + (mark - lines.length * lineHeight) / 2;
-    doc.fillColor("#6e7884");
-    lines.forEach((line, index) => {
-      doc.text(line, markX, labelY + index * lineHeight, { lineBreak: false, width: labelWidth, align: "right" });
-    });
-    markX += labelWidth + 8;
+    if (withLabel) {
+      const lineHeight = 10;
+      const labelY = markY + (mark - lines.length * lineHeight) / 2;
+      doc.fillColor("#6e7884");
+      lines.forEach((line, index) => {
+        doc.text(line, markX, labelY + index * lineHeight, { lineBreak: false, width: labelWidth, align: "right" });
+      });
+      markX += labelWidth + 8;
+    }
     for (const box of boxes) {
       doc.image(box.image, markX, markY, { width: box.boxWidth, height: mark });
+      if (row.path_id === "TRIP-QUIZ") {
+        doc.save();
+        doc.fillOpacity(0.5);
+        const centerX = markX + box.boxWidth / 2;
+        const centerY = markY + mark / 2;
+        doc.rotate(-16, { origin: [centerX, centerY] });
+        doc.font("Times-Bold").fontSize(7).fillColor("#9f2028");
+        const sampleWidth = doc.widthOfString("SAMPLE");
+        doc.text("SAMPLE", centerX - sampleWidth / 2, centerY - 3.5, { lineBreak: false });
+        doc.restore();
+      }
       markX += box.boxWidth + gap;
     }
+  };
+  let numberY = textTop;
+  if (extraMarks.length) {
+    const upperY = 372;
+    const lowerY = upperY + mark + 4;
+    drawSeals(boxesFor([...baseMarks, ...extraMarks.slice(0, 2)]), upperY, true);
+    if (extraMarks.length > 2) drawSeals(boxesFor(extraMarks.slice(2)), lowerY, false);
+    numberY = lowerY + mark + 8;
+  } else if (baseMarks.length) {
+    drawSeals(boxesFor(baseMarks), textTop - mark - 3, true);
   }
   applyFont(doc, row.certificate_number, 8, "regular");
-  doc.fillColor("#102544").text(row.certificate_number, rightX, textTop, { width: columnWidth, align: "right" });
-  applyFont(doc, copy.scan, 7, "regular");
-  doc.fillColor("#858d96").text(copy.scan, rightX, textTop + 12, { width: columnWidth, align: "right" });
+  doc.fillColor("#102544").text(row.certificate_number, rightX, numberY, { width: columnWidth, align: "right" });
+  if (!row.omit_scan && copy.scan) {
+    applyFont(doc, copy.scan, 7, "regular");
+    doc.fillColor("#858d96").text(copy.scan, rightX, textTop + 12, { width: columnWidth, align: "right" });
+  }
 
   if (row.revoked_at) {
     doc.save();
     doc.fillOpacity(0.16);
-    doc.rotate(-18, { origin: [width / 2, height / 2] });
+    doc.rotate(-18, { origin: [artX + width / 2, height / 2] });
     applyFont(doc, language === "zh" ? "已撤销" : "REVOKED", 54, "bold");
-    doc.fillColor("#9f2028").text(language === "zh" ? "已撤销" : "REVOKED", 40, height / 2 - 20, { width: width - 80, align: "center" });
+    doc.fillColor("#9f2028").text(language === "zh" ? "已撤销" : "REVOKED", artX + 40, height / 2 - 20, { width: width - 80, align: "center" });
     doc.restore();
+  }
+
+  const sheet = path.join(root, "public", "certificate-sheet.jpg");
+  if (fs.existsSync(sheet)) {
+    doc.addPage({ size: "A4", layout: "landscape", margin: 0 });
+    doc.image(sheet, 0, 0, { width: doc.page.width, height: doc.page.height });
   }
 
   doc.end();

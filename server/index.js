@@ -37,6 +37,7 @@ import {
   userById
 } from "./db.js";
 import { HttpError } from "./errors.js";
+import { sendContactMail } from "./mail.js";
 import { cleanLessonBody, mediaRefsIn } from "./html.js";
 import { filenamesIn, mediaPath, mediaType, readStoredMedia, releaseFiles, saveUpload } from "./media.js";
 import { confirmCheckout, createCheckout, listPayments } from "./payments.js";
@@ -411,6 +412,41 @@ app.get("/api/certificates/:number", requireUser, wrap(async (req, res) => {
 
 app.get("/api/verify/:number", (req, res) => {
   res.json(verifyCertificate(req.params.number));
+});
+
+app.post("/api/contact", wrap(async (req, res) => {
+  const name = text(req.body?.name, 80);
+  const email = text(req.body?.email, 120).toLowerCase();
+  const organisation = text(req.body?.organisation, 120);
+  const country = text(req.body?.country, 40);
+  const body = text(req.body?.note, 4000);
+  if (name.length < 2) throw new HttpError(400, "Enter your name.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Enter a valid email address.");
+  if (!isCountry(country)) throw new HttpError(400, "Choose a country.");
+  if (body.length < 2) throw new HttpError(400, "Write what you would like to know.");
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const recent = db.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE email = ? AND created_at > ?").get(email, since);
+  if (recent.n >= 3) throw new HttpError(429, "Please wait before sending another message.");
+  try {
+    await sendContactMail({ name, email, organisation, country, body });
+  } catch (error) {
+    console.error(error.message);
+    throw new HttpError(502, "The message could not be emailed. Please try again.");
+  }
+  db.prepare(`
+    INSERT INTO contact_messages (name, email, organisation, country, body, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(name, email, organisation, country, body, new Date().toISOString());
+  res.status(201).json({ ok: true });
+}));
+
+app.get("/api/admin/messages", requireAdmin, (_req, res) => {
+  const messages = db.prepare(`
+    SELECT id, name, email, organisation, country, body, created_at AS createdAt
+    FROM contact_messages
+    ORDER BY id DESC
+  `).all();
+  res.json({ messages });
 });
 
 app.get("/api/community", (req, res) => {

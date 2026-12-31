@@ -117,7 +117,7 @@ html[lang="zh-CN"] .brand-copy small{
   letter-spacing:.11em;
 }
 .certificate-modal{width:min(920px,96vw);max-height:calc(100vh - 36px);overflow:auto;padding:18px 18px 22px;background:#faf9f6}
-.certificate-modal .certificate-paper{position:relative;container-type:inline-size;background:#fff url("/certificate-bg.jpg") center/100% 100% no-repeat;aspect-ratio:1024/756;width:100%;padding:0;box-shadow:0 18px 50px #08172b33;overflow:hidden}
+.certificate-modal .certificate-paper{position:relative;container-type:inline-size;background:#fff url("/certificate-bg.jpg") center/100% 100% no-repeat;aspect-ratio:297/210;width:100%;padding:0;box-shadow:0 18px 50px #08172b33;overflow:hidden}
 .certificate-modal .certificate-inner{position:absolute;inset:0;border:0;outline:none;height:auto;display:block;padding:0;background:transparent}
 .certificate-modal .cert-logo{position:absolute;left:50%;top:29.2%;width:13.36cqw;height:13.36cqw;transform:translate(-50%,-50%);border-radius:50%;object-fit:cover}
 .certificate-modal .cert-copy{position:absolute;left:15%;right:15%;top:39.5%;text-align:center}
@@ -136,8 +136,10 @@ html[lang="zh-CN"] .brand-copy small{
 .certificate-modal .cert-mark{position:relative;align-items:flex-end;text-align:right}
 .certificate-modal .cert-partner-row{position:absolute;right:0;bottom:calc(100% + .38cqw);display:flex;align-items:center;justify-content:flex-end;gap:.45cqw}
 .certificate-modal .cert-cocert{font-family:Georgia,'Times New Roman',serif;font-size:.88cqw;color:#6e7884;white-space:pre-line;text-align:right;line-height:1.15}
+.certificate-modal .cert-partner-seal{position:relative;display:inline-flex;align-items:center;height:5.81cqw;line-height:0}
 .certificate-modal .cert-partner{width:5.81cqw;height:5.81cqw;object-fit:contain;border-radius:0}
 .certificate-modal .cert-partner-apr{width:auto;height:5.81cqw;max-width:none;object-fit:contain;border-radius:0}
+.certificate-modal .cert-sample{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-16deg);font-family:Georgia,'Times New Roman',serif;font-size:1.02cqw;font-weight:700;letter-spacing:.06em;color:#9f2028;opacity:.5;pointer-events:none;white-space:nowrap}
 .certificate-modal .cert-bottom b,.certificate-modal .cert-bottom small{display:block;font-family:Georgia,'Times New Roman',serif;font-weight:400;line-height:1.15;text-align:inherit}
 .certificate-modal .cert-bottom b{font-size:1.01cqw;color:#102544}
 .certificate-modal .cert-bottom small{font-size:.88cqw;color:#858d96;margin-top:.45cqw}
@@ -503,6 +505,11 @@ html[lang="zh-CN"] .step p,html[lang="zh-CN"] .plan-card li,html[lang="zh-CN"] .
 .partner-chapter p.terms-note{margin:4px 0 0;font-size:13px;line-height:1.7;color:#6d7784}
 .partner-chapter.is-dark p.terms-note{color:#b7c0cc}
 .auth-card .terms-note{margin:8px 0 0}
+.contact-inbox{display:grid;gap:14px;margin-top:18px}
+.contact-inbox article{background:#fff;border:1px solid var(--line);padding:16px 18px}
+.contact-inbox b{display:block;color:var(--navy)}
+.contact-inbox small{display:block;margin:4px 0 10px;color:#6d7784}
+.contact-inbox p{margin:0;white-space:pre-wrap;line-height:1.7}
 .verify-card label.terms-check{display:flex;align-items:flex-start;gap:10px;margin:16px 0 0;font-size:14px;font-weight:500;letter-spacing:0;line-height:1.5;text-transform:none}
 .verify-card label.terms-check input{width:18px;height:18px;flex:0 0 auto;margin:2px 0 0;padding:0}
 .verify-card label.terms-check span{font-size:14px;font-weight:500;letter-spacing:0;line-height:1.5}

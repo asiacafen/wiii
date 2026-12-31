@@ -582,6 +582,70 @@ export const paths = [
         ]
       }
     ]
+  },
+  {
+    id: "TRIP-QUIZ",
+    number: "09",
+    category: "GLOBAL TRADE",
+    level: "Foundation",
+    title: "Guangzhou Learning and Business Matching Mission",
+    titleZh: "广州学习与商务对接考察",
+    description: "A short check before a study trip: what is confirmed, what stays blank, and what you bring back.",
+    color: "gold",
+    icon: "globe",
+    certPrefix: "TRIP",
+    duration: "2 lessons · 1 hour",
+    sortOrder: 9,
+    lessons: [
+      {
+        id: "trip-brief",
+        title: "Before the trip",
+        titleZh: "出发之前",
+        summary: "Write what is already confirmed, and leave the rest blank.",
+        kind: "material",
+        body: "This check is for one study trip. Write the place, the dates, and who is hosting, but only where you have it in writing from CAFEN or the host.\n\nThen write three lines you will not invent. The cost you have not been told. The buyer or workshop you have not been introduced to. The result you hope for, marked as a hope, not a promise.\n\nA trip is a visit. It is not a contract, a clearance, or a sale. What you bring back is a page of notes you can use: who you met, what you saw, and what still needs a written answer."
+      },
+      {
+        id: "trip-assess",
+        title: "Trip quiz",
+        titleZh: "行程测验",
+        summary: "Three questions on what a study trip confirms.",
+        kind: "assessment",
+        body: "Review before you start. Write only what is confirmed. Costs and introductions you do not have stay blank. The page you bring back is notes, not a contract. Pass mark: 60%.",
+        quiz: [
+          {
+            id: "q1",
+            prompt: "This quiz is about:",
+            choices: [
+              "A discount on the courses already on this site",
+              "One study trip, and what you can confirm before you go",
+              "A contract the trip signs for you"
+            ],
+            answer: 1
+          },
+          {
+            id: "q2",
+            prompt: "A cost the host has not told you:",
+            choices: [
+              "Can be filled with a round number so the page looks finished",
+              "Stays blank until it is in writing",
+              "Is the same on every trip"
+            ],
+            answer: 1
+          },
+          {
+            id: "q3",
+            prompt: "What you bring back from the trip is:",
+            choices: [
+              "Notes of who you met, what you saw, and what still needs a written answer",
+              "A clearance that the partner is approved",
+              "A sale that is already agreed"
+            ],
+            answer: 0
+          }
+        ]
+      }
+    ]
   }
 ];
 

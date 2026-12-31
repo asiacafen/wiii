@@ -101,6 +101,16 @@ db.exec(`
     sort_order INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS contact_messages (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    organisation TEXT NOT NULL,
+    country TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS path_notes (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     path_id TEXT NOT NULL REFERENCES learning_paths(id) ON DELETE CASCADE,
@@ -400,6 +410,16 @@ function seedCatalog() {
     db.prepare("UPDATE learning_paths SET number = '06', sort_order = 6 WHERE id = 'SHARP-READING'").run();
     db.prepare("UPDATE learning_paths SET number = '07', sort_order = 7 WHERE id = 'DIGITAL-TRUST'").run();
     db.prepare("UPDATE learning_paths SET number = '08', sort_order = 8 WHERE id = 'PRODUCT-MARKET'").run();
+    db.prepare("UPDATE learning_paths SET status = 'published' WHERE id = 'TRIP-QUIZ' AND (status IS NULL OR status = '')").run();
+    const tripTitle = db.prepare("SELECT value FROM app_flags WHERE key = 'trip_title_20261221'").get();
+    if (!tripTitle) {
+      db.prepare("UPDATE learning_paths SET title = ?, title_zh = ? WHERE id = 'TRIP-QUIZ'").run(
+        "Guangzhou Learning and Business Matching Mission",
+        "广州学习与商务对接考察"
+      );
+      db.prepare("UPDATE certificates SET path_title = ? WHERE path_id = 'TRIP-QUIZ'").run("Guangzhou Learning and Business Matching Mission");
+      db.prepare("INSERT INTO app_flags (key, value) VALUES ('trip_title_20261221', '1')").run();
+    }
     for (const guide of guides) {
       upsertGuide.run({
         id: guide.id,
